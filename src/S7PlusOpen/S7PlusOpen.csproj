@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- s7plus-open: read-only client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS.
+       High level API on top of S7CommPlusDriver. LGPL-3.0-or-later. -->
+  <PropertyGroup>
+    <TargetFrameworks>net472;net8.0</TargetFrameworks>
+    <RootNamespace>S7PlusOpen</RootNamespace>
+    <AssemblyName>S7PlusOpen</AssemblyName>
+    <LangVersion>8.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <Version>0.1.0</Version>
+    <PackageId>S7PlusOpen</PackageId>
+    <Title>s7plus-open</Title>
+    <Authors>Tomáš Benešl</Authors>
+    <Description>Read-only client for S7-1500 and S7-1200 CPUs over S7CommPlus with TLS: CPU state, cycle times, blocks with change times, symbolic browse, read by name (optimized and standard DBs), active alarms, comments. Based on S7CommPlusDriver by Thomas Wiens.</Description>
+    <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>s7;s7-1500;s7-1200;s7commplus;plc;tls;industrial;automation</PackageTags>
+    <RepositoryUrl>https://github.com/Tomoash/s7plus-open</RepositoryUrl>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\S7CommPlusDriver\S7CommPlusDriver.csproj" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="..\..\UPSTREAM.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <!-- the driver assembly travels inside the package (it is not published on its own) -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeDriver</TargetsForTfmSpecificBuildOutput>
+  </PropertyGroup>
+  <Target Name="IncludeDriver">
+    <ItemGroup>
+      <BuildOutputInPackage Include="$(OutputPath)S7CommPlusDriver.dll" />
+    </ItemGroup>
+  </Target>
+</Project>

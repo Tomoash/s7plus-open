@@ -1,0 +1,16 @@
+bin/
+obj/
+out/
+*.user
+.vs/
+__pycache__/
+*.egg-info/
+python/build/
+python/src/s7plus_open/*.dll
+python/src/s7plus_open/*.so
+python/src/s7plus_open/*.dylib
+.pytest_cache/
+key*.log
+.venv/
+python/LICENSE
+python/COPYING

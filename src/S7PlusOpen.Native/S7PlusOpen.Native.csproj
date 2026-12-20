@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- s7plus-open native library (C ABI, NativeAOT): s7plus_open.dll / libs7plus_open.so / libs7plus_open.dylib.
+       dotnet publish -c Release -r win-x64 (or linux-x64, osx-arm64 ...). Needs the platform C toolchain
+       (Windows: Visual Studio "Desktop development with C++"). LGPL-3.0-or-later. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AssemblyName>s7plus_open</AssemblyName>
+    <RootNamespace>S7PlusOpen.Native</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <Version>0.1.0</Version>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\S7PlusOpen\S7PlusOpen.csproj" />
+    <ProjectReference Include="..\S7CommPlusDriver\S7CommPlusDriver.csproj" />
+  </ItemGroup>
+</Project>

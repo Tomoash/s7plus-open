@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "s7plus-open"
+version = "0.1.0"
+description = "Read-only client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS: CPU state, cycle times, blocks, symbolic browse, read by name, alarms"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "LGPL-3.0-or-later"
+license-files = ["LICENSE", "COPYING"]
+authors = [{ name = "Tomáš Benešl" }]
+keywords = ["s7", "s7-1500", "s7-1200", "s7commplus", "plc", "tls", "industrial-automation"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Manufacturing",
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: System :: Hardware",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "cryptography"]
+
+[project.urls]
+Source = "https://github.com/Tomoash/s7plus-open"
+
+[project.scripts]
+s7plus-open = "s7plus_open.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+s7plus_open = ["*.dll", "*.so", "*.dylib"]

@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- S7CommPlusDriver as used by s7plus-open (LGPL-3.0, see ../../LICENSE and ../../UPSTREAM.md). 64-bit only.
+       net472: .NET Framework (e.g. pythonnet); net8.0: .NET 8 and the NativeAOT library.
+       OpenSslNaming (fixed names on net472): x64 = libcrypto-3-x64.dll / libssl-3-x64.dll (official build),
+       plain = libcrypto-3.dll / libssl-3.dll (CPython for Windows). On net8.0 the platform names are tried at
+       run time as well (OpenSSL/Resolver.cs). -->
+  <PropertyGroup>
+    <TargetFrameworks>net472;net8.0</TargetFrameworks>
+    <RootNamespace>S7CommPlusDriver</RootNamespace>
+    <AssemblyName>S7CommPlusDriver</AssemblyName>
+    <DefineConstants>$(DefineConstants);_WIN64</DefineConstants>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <OpenSslNaming Condition="'$(OpenSslNaming)' == ''">x64</OpenSslNaming>
+    <NoWarn>$(NoWarn);CS0168;CS0219;CS0414;CS0649;CS0169;CS0162;CS0618;SYSLIB0011;SYSLIB0021;CA1416</NoWarn>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Zlib.net\*.cs" Exclude="..\Zlib.net\AssemblyInfo.cs" LinkBase="Zlib.net" />
+    <Compile Remove="OpenSSL\DllNames.*.cs" />
+    <Compile Include="OpenSSL\DllNames.$(OpenSslNaming).cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

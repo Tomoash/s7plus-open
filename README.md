@@ -20,10 +20,29 @@ It builds on [S7CommPlusDriver](https://github.com/thomas-v2/S7CommPlusDriver) b
 ## Requirements
 
 - CPU with secure PG/HMI communication: S7-1500 from firmware V2.9, S7-1200 from V4.5 (configured with TIA Portal
-  V17 or newer). Tested on a CPU 1517F-3 PN, firmware V4.0, in RUN.
+  V17 or newer).
 - Network access to the CPU on TCP port 102 (ISO-on-TCP).
 - OpenSSL 3 (`libssl` / `libcrypto`). Python on Windows brings its own, Linux and macOS have it in the system. Any
   other folder: environment variable `S7PLUS_OPENSSL_DIR`.
+
+## What has been checked
+
+| | Status |
+|---|---|
+| Reading on a real CPU (CPU 1517F-3 PN, firmware V4.0.4, in RUN): certificate, CPU state, cycle times, blocks, browse of about 200 000 variables, read by name from optimized and standard DBs and I/Q/M, alarms, comments, dump | checked |
+| Fake PLC tests (TLS handshake, pinning, error paths) in C# and Python | run on every build |
+| Windows x64: C# library, native library, Python wheel, C and C++ examples | built and checked |
+| Linux x64 | built by CI, not yet run against a CPU |
+| macOS | not built yet |
+| CPU with access protection (password), S7-1200, STOP state | not checked yet |
+| Writing variables, changing the operating state | **not part of this library**. The underlying driver has such functions, but they are not exposed and have not been checked by this project. |
+
+## Security
+
+- The SHA-256 fingerprint of the CPU certificate is pinned. A connection without a pin is refused; when another device answers, the connection is closed right after the TLS handshake.
+- A password of the CPU protection is passed in memory only and is sent only after the certificate matched. The library never stores it.
+- No TLS key log is written unless you ask for one (`KeyLogFile` in the driver, for Wireshark).
+- The library only reads. Any tool that writes to a CPU or changes its operating state should only do so with the knowledge of the people operating the machine.
 
 ## The certificate comes first
 
@@ -38,8 +57,11 @@ python -m s7plus_open cert 192.168.0.1
 
 ## Python
 
+Not on PyPI yet. Install the wheel from the [releases](https://github.com/Tomoash/s7plus-open/releases) or build it
+(see Build):
+
 ```
-pip install s7plus-open
+pip install s7plus_open-0.1.0-py3-none-win_amd64.whl
 ```
 
 ```python
@@ -61,9 +83,8 @@ Command line: `python -m s7plus_open info|blocks|browse|read|alarms|dump <host> 
 
 ## C#
 
-```
-dotnet add package S7PlusOpen
-```
+Not on NuGet.org yet. Use `S7PlusOpen.0.1.0.nupkg` from the releases (add its folder as a local package source) or
+reference `src/S7PlusOpen/S7PlusOpen.csproj` directly.
 
 ```csharp
 using S7PlusOpen;
@@ -154,5 +175,9 @@ LGPL-3.0-or-later, see [LICENSE](LICENSE) and [COPYING](COPYING). You may use th
 programs as long as the library itself stays replaceable (dynamic linking, separate DLL / package) and changes to
 it are published under the same licence.
 
-SIMATIC, S7-1200 and S7-1500 are trademarks of Siemens AG. This project is not affiliated with or endorsed by
-Siemens.
+Third-party code and its licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+This project is not a product of Siemens AG and is not affiliated with or endorsed by Siemens. SIMATIC, S7-1200,
+S7-1500 and TIA Portal are trademarks of Siemens AG.
+
+Česky: [README.cs.md](README.cs.md).

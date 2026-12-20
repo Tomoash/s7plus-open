@@ -75,6 +75,9 @@ def main() -> int:
             name = os.path.basename(f)
             if not name.startswith(("s7plus_open", "libs7plus_open")):
                 os.remove(f)
+            elif not a.rid.startswith("win") and name.startswith("s7plus_open."):
+                # NativeAOT names it like the assembly (s7plus_open.so); the usual name on Linux / macOS is lib*.so
+                os.replace(f, os.path.join(native_dir, "lib" + name))
         if a.rid.startswith("win"):
             import_lib(a.rid, native_dir)
         shutil.copy2(os.path.join(ROOT, "include", "s7plus_open.h"), native_dir)

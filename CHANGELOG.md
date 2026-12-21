@@ -14,6 +14,7 @@
 - A request without an answer closes the connection; before, a late answer could be taken for the answer to the next one.
 - Connecting to an address that does not answer ends after the timeout of the client, not of the operating system;
   closing a connection no longer takes up to 2 s.
+- A connect could time out now and then on a busy computer: two threads used the TLS connection at the same time.
 - Simulated CPU for the tests (`python/tests/sim_cpu.py`): browse, read, write, download, access protection.
 - CI builds Linux arm64 too.
 

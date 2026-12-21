@@ -104,7 +104,7 @@ namespace S7CommPlusDriver
 			bool Expired = false;
 			int SizeAvail;
 			int Elapsed = Environment.TickCount;
-			LastError = 0;
+			int error = 0;   // BA: local, sending and receiving run in two threads
 			try
 			{
 				SizeAvail = TCPSocket.Available;
@@ -125,21 +125,21 @@ namespace S7CommPlusDriver
 			}
 			catch
 			{
-				LastError = S7Consts.errTCPDataReceive;
+				error = S7Consts.errTCPDataReceive;
 			}
 			if (Expired)
 			{
-				LastError = S7Consts.errTCPDataReceive;
+				error = S7Consts.errTCPDataReceive;
 			}
-			return LastError;
+			return error;
 		}
 
 		public int Receive(byte[] Buffer, int Start, int Size)
 		{
 
 			int BytesRead = 0;
-			LastError = WaitForData(Size, _ReadTimeout);
-			if (LastError == 0)
+			int error = WaitForData(Size, _ReadTimeout);
+			if (error == 0)
 			{
 				try
 				{
@@ -147,30 +147,30 @@ namespace S7CommPlusDriver
 				}
 				catch
 				{
-					LastError = S7Consts.errTCPDataReceive;
+					error = S7Consts.errTCPDataReceive;
 				}
 				if (BytesRead == 0) // Connection Reset by the peer
 				{
-					LastError = S7Consts.errTCPDataReceive;
+					error = S7Consts.errTCPDataReceive;
 					Close();
 				}
 			}
-			return LastError;
+			return error;
 		}
 
 		public int Send(byte[] Buffer, int Size)
 		{
-			LastError = 0;
+			int error = 0;   // BA: local, sending and receiving run in two threads
 			try
 			{
 				int BytesSent = TCPSocket.Send(Buffer, Size, SocketFlags.None);
 			}
 			catch
 			{
-				LastError = S7Consts.errTCPDataSend;
+				error = S7Consts.errTCPDataSend;
 				Close();
 			}
-			return LastError;
+			return error;
 		}
 
 		public bool Connected

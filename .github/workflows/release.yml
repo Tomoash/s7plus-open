@@ -1,7 +1,7 @@
 name: release
 
-# A tag v* builds everything from the tagged source and puts the files into a draft release.
-# The draft is checked and published by hand.
+# A tag v* builds everything from the tagged source and adds the files to the release of that tag:
+# to the release published on the GitHub page (which creates the tag), or to a new draft after `git push origin v1.2.3`.
 on:
   push:
     tags: ["v*"]
@@ -56,7 +56,7 @@ jobs:
           path: release/
           if-no-files-found: error
 
-  draft:
+  files:
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -66,11 +66,13 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      - name: Draft release
+      - name: Add the files to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           (cd files && sha256sum * > SHA256SUMS && cat SHA256SUMS)
-          gh release create "$TAG" files/* --draft --verify-tag --title "s7plus-open ${TAG#v}" --notes "Draft - built from $GITHUB_SHA"
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "s7plus-open ${TAG#v}" --notes "Built from $GITHUB_SHA"
+          gh release upload "$TAG" files/*

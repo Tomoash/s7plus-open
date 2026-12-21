@@ -1,4 +1,4 @@
-// s7plus-open - read-only S7CommPlus client. LGPL-3.0-or-later, see LICENSE.
+// s7plus-open - S7CommPlus client. LGPL-3.0-or-later, see LICENSE.
 using System;
 using System.Collections.Generic;
 
@@ -78,6 +78,8 @@ namespace S7PlusOpen
         public uint OptimizedOffset;
         public uint StandardOffset;
         public int StandardBit;
+        /// <summary>The variable (or a struct it is in) is marked as not writable for HMI in the CPU program.</summary>
+        public bool ReadOnly;
     }
 
     public class ReadResult
@@ -92,6 +94,16 @@ namespace S7PlusOpen
         public object Value;
         /// <summary>Value as text formatted for the PLC data type (strings, date and time, TIME...).</summary>
         public string Text;
+    }
+
+    public class WriteResult
+    {
+        public string Name;
+        /// <summary>The CPU confirmed the value.</summary>
+        public bool Ok;
+        /// <summary>Error of the CPU for this item; 0 when the value was not sent at all (see Error).</summary>
+        public ulong ErrorCode;
+        public string Error;
     }
 
     public class Alarm

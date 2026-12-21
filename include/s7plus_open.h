@@ -1,5 +1,5 @@
 /*
- * s7plus-open - read-only client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS.
+ * s7plus-open - client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS.
  * C interface of the native library (s7plus_open.dll / libs7plus_open.so / libs7plus_open.dylib).
  * LGPL-3.0-or-later, see LICENSE.
  *
@@ -54,17 +54,30 @@ S7P_API s7p_handle s7p_open(const char *host, int port, int timeout_ms);
 S7P_API char *s7p_connect(s7p_handle h, const char *cert_sha256, const char *password, const char *user);
 S7P_API void  s7p_close(s7p_handle h);
 
-/* Queries (read only) */
+/* Queries */
 S7P_API char *s7p_cpu_state(s7p_handle h);        /* {mode: run|stop|unknown, raw, verified} */
 S7P_API char *s7p_cycle_times(s7p_handle h);      /* {configured_max_ms, configured_min_ms, measured_max_ms, measured_min_ms, last_ms} */
 /* [{type: DB|FB|FC|OB, number, name, language_code, code_changed, interface_changed, standard_access, rid}]
    max_number / max_ob_number: highest FB/FC and OB number searched (0 = 9999 / 999). */
 S7P_API char *s7p_blocks(s7p_handle h, int max_number, int max_ob_number);
-/* [{name, access, type, softdatatype, optimized_offset, standard_offset, standard_bit}] */
+/* [{name, access, type, softdatatype, optimized_offset, standard_offset, standard_bit, read_only}] */
 S7P_API char *s7p_browse(s7p_handle h);
 /* names_json: JSON array of symbolic names or access sequences, e.g. ["MyDb.Counter","IArea.Start"].
    [{name, ok, type, value, text} | {name, ok:false, error, error_code}] */
 S7P_API char *s7p_read(s7p_handle h, const char *names_json);
+/* Writing is refused until it is switched on for the client (on = 1). There are no RUN/STOP or download functions. */
+S7P_API char *s7p_allow_write(s7p_handle h, int on);
+/* items_json: [{"name":"MyDb.Setpoint","value":12.5}, ...], names as s7p_browse returns them.
+   [{name, ok} | {name, ok:false, error, error_code}] - error_code 0 = the value was not sent (unknown name, wrong type,
+   out of range, read only for HMI). The program of the CPU is checked for changes before anything is sent.
+   When the CPU does not confirm the request, the call fails and it is not known whether the values were taken over. */
+S7P_API char *s7p_write(s7p_handle h, const char *items_json);
+/* true when the program was changed and the addresses of these names (or of variables next to them) are no longer valid;
+   s7p_refresh forgets them, the next s7p_browse / s7p_read / s7p_write browses again. */
+S7P_API char *s7p_has_changed(s7p_handle h, const char *names_json);
+S7P_API char *s7p_refresh(s7p_handle h);
+/* Time to wait for the large answers of a browse (default 30000). The first read by name browses too. */
+S7P_API char *s7p_set_browse_timeout(s7p_handle h, int timeout_ms);
 /* ids_json: JSON array of attribute ids. [{id, ok, type, value, text} | {id, ok:false, error_code}] */
 S7P_API char *s7p_read_attributes(s7p_handle h, uint32_t rid, const char *ids_json);
 /* Active alarms with texts in the language (LCID, 0 = 1033 en-US). */

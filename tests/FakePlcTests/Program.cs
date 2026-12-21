@@ -97,7 +97,8 @@ static class Program
                     string log = Path.Combine(work, "keys.log");
                     var c = new S7CommPlusConnection { Port = plc.Port, HandshakeOnly = true, KeyLogFile = log };
                     int res = c.Connect("127.0.0.1", "", "", 4000);
-                    Check("key log is written when KeyLogFile is set", res == 0 && File.Exists(log) && new FileInfo(log).Length > 0);
+                    Check("key log is written when KeyLogFile is set", res == 0 && File.Exists(log) && new FileInfo(log).Length > 0,
+                        "res=0x" + res.ToString("X") + " step " + c.ConnectStep + " file " + File.Exists(log) + " " + plc.Error);
                 }
 
                 // 6) the ClientHello fits into one TPDU whatever OpenSSL is installed (3.5 adds a post-quantum key share)

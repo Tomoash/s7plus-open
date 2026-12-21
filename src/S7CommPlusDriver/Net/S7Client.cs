@@ -217,7 +217,6 @@ namespace S7CommPlusDriver
 			while (!m_runThread_DoStop)
 			{
 				// Versuchen zu lesen
-				_LastError = 0;
 				Length = RecvIsoPacket();
 				// TODO: Hier nur den Payload zurückgeben
 				if (Length > 0) {
@@ -270,6 +269,9 @@ namespace S7CommPlusDriver
 		private byte LastPDUType;
 		private byte[] PDU = new byte[2048];
 		private MsgSocket Socket = null;
+		// BA: result of receiving. The receive thread runs while the caller sends; with one common _LastError the end of a
+		// send could hide a receive timeout and the old content of PDU was taken for a new packet.
+		private int m_RecvError = 0;
 		private int Time_ms = 0;
 
 		private void CreateSocket()
@@ -303,9 +305,9 @@ namespace S7CommPlusDriver
 		private void RecvPacket(byte[] Buffer, int Start, int Size)
 		{
 			if (Connected)
-				_LastError = Socket.Receive(Buffer, Start, Size);
+				m_RecvError = Socket.Receive(Buffer, Start, Size);
 			else
-				_LastError = S7Consts.errTCPNotConnected;
+				m_RecvError = S7Consts.errTCPNotConnected;
 		}
 
 		private void SendPacket(byte[] Buffer, int Len)
@@ -367,11 +369,12 @@ namespace S7CommPlusDriver
 		{
 			Boolean Done = false;
 			int Size = 0;
-			while ((_LastError == 0) && !Done)
+			m_RecvError = 0;
+			while ((m_RecvError == 0) && !Done)
 			{
 				// Get TPKT (4 bytes)
 				RecvPacket(PDU, 0, 4);
-				if (_LastError == 0)
+				if (m_RecvError == 0)
 				{
 					Size = GetWordAt(PDU, 2);
 					// Check 0 bytes Data Packet (only TPKT+COTP = 7 bytes)
@@ -381,20 +384,20 @@ namespace S7CommPlusDriver
 					{
 						// TODO: Größe korrekt prüfen
 						//if ((Size > _PduSizeRequested + IsoHSize) || (Size < MinPduSize))
-						//	_LastError = S7Consts.errIsoInvalidPDU;
+						//	m_RecvError = S7Consts.errIsoInvalidPDU;
 						//else
 							Done = true; // a valid Length !=7 && >16 && <247
 					}
 				}
 			}
-			if (_LastError == 0)
+			if (m_RecvError == 0)
 			{
 				RecvPacket(PDU, 4, 3); // Skip remaining 3 COTP bytes
 				LastPDUType = PDU[5];   // Stores PDU Type, we need it 
 										// Receives the S7 Payload          
 				RecvPacket(PDU, 7, Size - IsoHSize);
 			}
-			if (_LastError == 0)
+			if (m_RecvError == 0)
 				return Size;
 			else
 				return 0;
@@ -420,6 +423,7 @@ namespace S7CommPlusDriver
 			{
 				// Gets the reply (if any)
 				Size = RecvIsoPacket();
+				_LastError = m_RecvError;
 				if (_LastError == 0)
 				{
 					if (Size == 36)
@@ -497,9 +501,9 @@ namespace S7CommPlusDriver
 		public int Disconnect()
 		{
 			m_runThread_DoStop = true;
-			m_runThread?.Join();
-
+			// BA: close first - the receive thread then ends at once instead of waiting for its read timeout (2 s)
 			Socket.Close();
+			m_runThread?.Join();
 			
 			return 0;
 		}

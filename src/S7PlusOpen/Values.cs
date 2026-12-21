@@ -1,4 +1,4 @@
-// s7plus-open - read-only S7CommPlus client. LGPL-3.0-or-later, see LICENSE.
+// s7plus-open - S7CommPlus client. LGPL-3.0-or-later, see LICENSE.
 using System;
 using S7CommPlusDriver;
 

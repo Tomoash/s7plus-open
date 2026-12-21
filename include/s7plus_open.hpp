@@ -89,7 +89,7 @@ inline std::string certificate(const std::string& host, int port = 102, int time
     return detail::take(s7p_certificate(host.c_str(), port, timeout_ms));
 }
 
-/// One read-only connection. Move-only.
+/// One connection. Move-only.
 class Client {
 public:
     explicit Client(const std::string& host, int port = 102, int timeout_ms = 5000)
@@ -120,6 +120,14 @@ public:
         return detail::take(s7p_read(h_, detail::json_array(names).c_str()));
     }
     std::string read(std::initializer_list<std::string> names) { return read(std::vector<std::string>(names)); }
+    /// Writing is refused until it is switched on here.
+    void allow_write(bool on = true) { detail::take(s7p_allow_write(h_, on ? 1 : 0)); }
+    /// items: JSON array [{"name":"MyDb.Setpoint","value":12.5}, ...]; result per item, see s7p_write.
+    std::string write(const std::string& items_json) { return detail::take(s7p_write(h_, items_json.c_str())); }
+    bool has_changed(const std::vector<std::string>& names) {
+        return detail::take(s7p_has_changed(h_, detail::json_array(names).c_str())) == "true";
+    }
+    void refresh() { detail::take(s7p_refresh(h_)); }
     std::string read_attributes(uint32_t rid, const std::vector<uint32_t>& ids) {
         std::string s = "[";
         for (size_t i = 0; i < ids.size(); ++i) s += (i ? "," : "") + std::to_string(ids[i]);

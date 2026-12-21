@@ -4,7 +4,7 @@
     python build.py --rid linux-x64     # native library for another runtime id (needs that toolchain)
     python build.py --skip-tests
 
-Needs: .NET SDK 8 or newer, the C toolchain of the platform for NativeAOT (Windows: Visual Studio with
+Needs: .NET SDK 9 or newer, the C toolchain of the platform for NativeAOT (Windows: Visual Studio with
 "Desktop development with C++"; Linux: clang, zlib1g-dev), Python 3.9+ with setuptools and wheel.
 Output: out/nuget, out/native/<rid>, out/python.
 """

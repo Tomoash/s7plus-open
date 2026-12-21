@@ -1,4 +1,4 @@
-"""Read-only client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS. LGPL-3.0-or-later."""
+"""Client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS. LGPL-3.0-or-later."""
 from __future__ import annotations
 
 import csv
@@ -28,21 +28,27 @@ def set_debug(on: bool = True) -> None:
 
 
 class PlcClient:
-    """One read-only connection.
+    """One connection. Reads; writes only with allow_write=True.
 
         with PlcClient("192.168.0.1") as plc:
             plc.connect(cert_sha256="AA:BB:...")
             print(plc.cpu_state(), plc.cycle_times())
             print(plc.read(["MyDb.Counter", "IArea.Start"]))
+
+    browse_timeout_ms: time to wait for the large answers of a browse (the first read by name browses too).
     """
 
-    def __init__(self, host: str, port: int = DEFAULT_PORT, timeout_ms: int = 5000):
+    def __init__(self, host: str, port: int = DEFAULT_PORT, timeout_ms: int = 5000,
+                 allow_write: bool = False, browse_timeout_ms: int = 30000):
         if not str(host or "").strip():
             raise ValueError("host is empty")
         self.host, self.port, self.timeout_ms = str(host).strip(), int(port), int(timeout_ms)
         self._h = _native.lib().s7p_open(enc(self.host), self.port, self.timeout_ms)
         if not self._h:
             raise S7PlusError("could not create the client")
+        call("s7p_set_browse_timeout", self._h, int(browse_timeout_ms))
+        if allow_write:
+            call("s7p_allow_write", self._h, 1)
 
     # ------------------------------------------------------------------------------------------ connection
     def connect(self, cert_sha256: str, password: str | None = None, user: str | None = None) -> "PlcClient":
@@ -89,7 +95,7 @@ class PlcClient:
 
     def browse(self) -> list[dict]:
         """All variables the CPU offers by name: {name, access, type, softdatatype, optimized_offset,
-        standard_offset, standard_bit}"""
+        standard_offset, standard_bit, read_only}"""
         return call("s7p_browse", self._handle())
 
     def read(self, names) -> list[dict]:
@@ -104,6 +110,37 @@ class PlcClient:
         if not r["ok"]:
             raise S7PlusError(f"{name}: {r.get('error')}", int(r.get("error_code") or 0))
         return r["value"]
+
+    # ------------------------------------------------------------------------------------------ writing
+    def write(self, values: dict) -> list[dict]:
+        """Writes {name: value}, names as browse() returns them. Only with allow_write=True.
+
+        Result per item: {name, ok} | {name, ok: False, error, error_code}; error_code 0 = the value was not sent
+        (unknown name, wrong type, out of range, read only for HMI). Before anything is sent the program of the CPU is
+        checked for changes and browsed again if needed. S7PlusError: the CPU did not confirm the request; whether the
+        values were taken over is then not known.
+
+        Numbers and bool as they are, text for String / WString / Char / WChar, Time and Time_Of_Day in ms, LTime in
+        ns, Date / LDT / DTL as ISO text without a time zone (Date also in days since 1990, LDT in ns since 1970)."""
+        items = [{"name": str(n), "value": v} for n, v in values.items()]
+        try:
+            doc = json.dumps(items, allow_nan=False)
+        except (TypeError, ValueError) as e:
+            raise S7PlusError(f"value cannot be written: {e}") from e
+        return call("s7p_write", self._handle(), enc(doc))
+
+    def write_value(self, name: str, value) -> None:
+        r = self.write({name: value})[0]
+        if not r["ok"]:
+            raise S7PlusError(f"{name}: {r.get('error')}", int(r.get("error_code") or 0))
+
+    def has_changed(self, names) -> bool:
+        """True when the program of the CPU was changed and the addresses of these names are no longer valid."""
+        return call("s7p_has_changed", self._handle(), enc(json.dumps(list(names))))
+
+    def refresh(self) -> None:
+        """Forgets the browsed variables; the next browse(), read() or write() asks the CPU again."""
+        call("s7p_refresh", self._handle())
 
     def read_attributes(self, rid: int, attribute_ids) -> list[dict]:
         return call("s7p_read_attributes", self._handle(), int(rid), enc(json.dumps([int(a) for a in attribute_ids])))

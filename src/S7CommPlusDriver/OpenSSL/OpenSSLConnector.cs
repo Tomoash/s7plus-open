@@ -32,6 +32,10 @@ namespace OpenSsl
         private readonly byte[] m_buffer = new byte[4096];
         private readonly DataBufferList m_pendingWriteList;
         private readonly DataBufferList m_pendingReadList;
+        // BA: Write() runs in the thread of the caller, ReadCompleted() in the receive thread. An SSL object must not be
+        // used by two threads at once, and the lists, m_buffer and m_readRequired belong together. Without the lock a
+        // fast answer to the ClientHello could leave the first request in the list for ever (connect timed out).
+        private readonly object m_lock = new object();
 
         public interface IConnectorCallback
         {
@@ -221,17 +225,23 @@ namespace OpenSsl
         public void Write(byte[] pData,int dataLen)
         {
             DataBuffer pBuffer = new DataBuffer(pData, dataLen);
-            AppendBuffer(m_pendingWriteList, pBuffer);
+            lock (m_lock)
+            {
+                AppendBuffer(m_pendingWriteList, pBuffer);
 
-            RunSSL();
+                RunSSL();
+            }
         }
 
         public void ReadCompleted(byte[] pData, int dataLen)
         {
             DataBuffer pBuffer = new DataBuffer(pData, dataLen);
-            AppendBuffer(m_pendingReadList, pBuffer);
+            lock (m_lock)
+            {
+                AppendBuffer(m_pendingReadList, pBuffer);
 
-            RunSSL();
+                RunSSL();
+            }
         }
 
         private void GetPendingOperations(ref bool dataToRead, ref bool dataToWrite)
@@ -352,7 +362,11 @@ namespace OpenSsl
         /// </summary>
         public byte[] GetPeerCertificateDer()
         {
-            IntPtr x509 = Native.SSL_get1_peer_certificate(m_pSslConnection);
+            IntPtr x509;
+            lock (m_lock)
+            {
+                x509 = Native.SSL_get1_peer_certificate(m_pSslConnection);
+            }
             if (x509 == IntPtr.Zero)
             {
                 return null;
@@ -395,7 +409,10 @@ namespace OpenSsl
         public byte[] getOMSExporterSecret()
         {
             byte[] secretOut = new byte[32];
-            int ret = (int)Native.SSL_export_keying_material(m_pSslConnection, secretOut, (uint)secretOut.Length, "EXPERIMENTAL_OMS".ToCharArray(), 16, IntPtr.Zero, 0, 0);
+            lock (m_lock)
+            {
+                int ret = (int)Native.SSL_export_keying_material(m_pSslConnection, secretOut, (uint)secretOut.Length, "EXPERIMENTAL_OMS".ToCharArray(), 16, IntPtr.Zero, 0, 0);
+            }
             return secretOut;
         }
     }

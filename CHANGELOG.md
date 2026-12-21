@@ -1,6 +1,24 @@
 # Changelog
 
-## 0.1.0 - unreleased
+## 0.2.0 - 2026-12-21
+
+- **Writing variables by name** (`write` / `Write` / `s7p_write`, command line `write`). It is off until it is switched
+  on for the client (`allow_write=True`, `AllowWrite`, `s7p_allow_write`). Values that do not fit the type are refused,
+  never rounded or cut; variables marked as read only for HMI are refused; result per variable. Still no RUN/STOP and no
+  download.
+- Before a write the program in the CPU is checked for changes. After a download the addresses are browsed again, so a
+  value does not end up in the place where another variable used to be. `has_changed` / `refresh` do the same for reading.
+- `browse` reports `read_only`.
+- Large programs: the browse has its own timeout (30 s, `browse_timeout_ms`).
+- `read` with access sequences only no longer browses first.
+- A request without an answer closes the connection; before, a late answer could be taken for the answer to the next one.
+- Connecting to an address that does not answer ends after the timeout of the client, not of the operating system;
+  closing a connection no longer takes up to 2 s.
+- A connect could time out now and then on a busy computer: two threads used the TLS connection at the same time.
+- Simulated CPU for the tests (`python/tests/sim_cpu.py`): browse, read, write, download, access protection.
+- CI builds Linux arm64 too.
+
+## 0.1.0 - 2026-12-20
 
 First version, read only.
 

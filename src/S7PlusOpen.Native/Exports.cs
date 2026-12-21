@@ -87,6 +87,28 @@ namespace S7PlusOpen.Native
             });
         }
 
+        /// <summary>1 = s7p_write may write variables (default 0).</summary>
+        [UnmanagedCallersOnly(EntryPoint = "s7p_allow_write")]
+        public static byte* AllowWrite(long handle, int on)
+        {
+            return Run(w =>
+            {
+                Client(handle).AllowWrite = on != 0;
+                w.WriteBooleanValue(on != 0);
+            });
+        }
+
+        /// <summary>Time to wait for the large answers of a browse; takes effect with the next browse.</summary>
+        [UnmanagedCallersOnly(EntryPoint = "s7p_set_browse_timeout")]
+        public static byte* SetBrowseTimeout(long handle, int timeoutMs)
+        {
+            return Run(w =>
+            {
+                if (timeoutMs > 0) Client(handle).BrowseTimeoutMs = timeoutMs;
+                w.WriteBooleanValue(true);
+            });
+        }
+
         /// <summary>Disconnects and releases the handle.</summary>
         [UnmanagedCallersOnly(EntryPoint = "s7p_close")]
         public static void Close(long handle)
@@ -169,6 +191,7 @@ namespace S7PlusOpen.Native
                     w.WriteNumber("optimized_offset", v.OptimizedOffset);
                     w.WriteNumber("standard_offset", v.StandardOffset);
                     w.WriteNumber("standard_bit", v.StandardBit);
+                    w.WriteBoolean("read_only", v.ReadOnly);
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
@@ -182,11 +205,7 @@ namespace S7PlusOpen.Native
             string json = Str(namesJson);
             return Run(w =>
             {
-                var names = new List<string>();
-                using (var doc = JsonDocument.Parse(string.IsNullOrEmpty(json) ? "[]" : json))
-                {
-                    foreach (var e in doc.RootElement.EnumerateArray()) names.Add(e.GetString());
-                }
+                var names = Names(json);
                 w.WriteStartArray();
                 foreach (var r in Client(handle).Read(names))
                 {
@@ -208,6 +227,55 @@ namespace S7PlusOpen.Native
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();
+            });
+        }
+
+        /// <summary>items_json: JSON array of {"name":...,"value":...}. Needs s7p_allow_write.</summary>
+        [UnmanagedCallersOnly(EntryPoint = "s7p_write")]
+        public static byte* Write(long handle, byte* itemsJson)
+        {
+            string json = Str(itemsJson);
+            return Run(w =>
+            {
+                var items = new List<KeyValuePair<string, object>>();
+                using (var doc = JsonDocument.Parse(string.IsNullOrEmpty(json) ? "[]" : json))
+                {
+                    foreach (var e in doc.RootElement.EnumerateArray())
+                        items.Add(new KeyValuePair<string, object>(e.GetProperty("name").GetString(), Plain(e.GetProperty("value"))));
+                }
+                w.WriteStartArray();
+                foreach (var r in Client(handle).Write(items))
+                {
+                    w.WriteStartObject();
+                    w.WriteString("name", r.Name);
+                    w.WriteBoolean("ok", r.Ok);
+                    if (!r.Ok)
+                    {
+                        w.WriteString("error", r.Error);
+                        w.WriteNumber("error_code", r.ErrorCode);
+                    }
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+            });
+        }
+
+        /// <summary>True when the program in the CPU changed and the names have to be browsed again (s7p_refresh).</summary>
+        [UnmanagedCallersOnly(EntryPoint = "s7p_has_changed")]
+        public static byte* HasChanged(long handle, byte* namesJson)
+        {
+            string json = Str(namesJson);
+            return Run(w => w.WriteBooleanValue(Client(handle).HasChanged(Names(json))));
+        }
+
+        /// <summary>Forgets the browsed variables; the next browse, read or write asks the CPU again.</summary>
+        [UnmanagedCallersOnly(EntryPoint = "s7p_refresh")]
+        public static byte* Refresh(long handle)
+        {
+            return Run(w =>
+            {
+                Client(handle).Refresh();
+                w.WriteBooleanValue(true);
             });
         }
 
@@ -298,6 +366,31 @@ namespace S7PlusOpen.Native
         {
             if (!s_clients.TryGetValue(handle, out PlcClient c)) throw new S7PlusException("Invalid handle.");
             return c;
+        }
+
+        private static List<string> Names(string json)
+        {
+            var names = new List<string>();
+            using (var doc = JsonDocument.Parse(string.IsNullOrEmpty(json) ? "[]" : json))
+            {
+                foreach (var e in doc.RootElement.EnumerateArray()) names.Add(e.GetString());
+            }
+            return names;
+        }
+
+        private static object Plain(JsonElement e)
+        {
+            switch (e.ValueKind)
+            {
+                case JsonValueKind.True: return true;
+                case JsonValueKind.False: return false;
+                case JsonValueKind.String: return e.GetString();
+                case JsonValueKind.Number:
+                    if (e.TryGetInt64(out long l)) return l;
+                    if (e.TryGetUInt64(out ulong u)) return u;
+                    return e.GetDouble();
+                default: return null;                           // the conversion refuses it for the item
+            }
         }
 
         private static string Str(byte* p)

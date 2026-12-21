@@ -100,6 +100,7 @@ namespace S7CommPlusDriver
                         Name = names,
                         AccessSequence = accessIds,
                         Softdatatype = node.Softdatatype,
+                        HmiReadonly = node.HmiReadonly || (node.Vte != null && node.Vte.GetAttributeFlagHmiReadonly()),   // BA
                     };
                     // If an Array element of basic datatype, the Vte is here from the parent array base element and offsets not valid here.
                     if (node.NodeType == eNodeType.Array)
@@ -170,6 +171,8 @@ namespace S7CommPlusDriver
                 }
                 foreach (var sub in node.Childs)
                 {
+                    // BA: a struct that must not be written makes everything inside read only
+                    sub.HmiReadonly = node.HmiReadonly || (node.Vte != null && node.Vte.GetAttributeFlagHmiReadonly());
                     if (sub.NodeType == eNodeType.Array)
                     {
                         AddFlatSubnodes(sub, names, accessIds, OptOffset + sub.ArrayAdrOffsetOpt, NonOptOffset + sub.ArrayAdrOffsetNonOpt);
@@ -656,6 +659,7 @@ namespace S7CommPlusDriver
 
         protected class Node
         {
+        public bool HmiReadonly;        // BA: inherited from the parent nodes
             public eNodeType NodeType;
             public string Name;
             public UInt32 AccessId;
@@ -688,6 +692,7 @@ namespace S7CommPlusDriver
         public int OptBitoffset;        // Optimized access: Bit-Offset where the value is located when reading a complete DB content. 
         public UInt32 NonOptAddress;    // NonOptimized access: Byte-Offset where the value is located when reading a complete DB content.
         public int NonOptBitoffset;     // NonOptimized access: Bit-Offset where the value is located when reading a complete DB content.
+        public bool HmiReadonly;        // BA: attribute "HMI read only" of the variable or of a struct it is in.
     }
 
     public enum eNodeType

@@ -86,6 +86,11 @@ namespace S7CommPlusDriver
         public byte[] PeerCertificateDer { get; private set; }
         /// <summary>SHA-256 fingerprint of PeerCertificateDer as lowercase hex without separators.</summary>
         public string PeerCertificateSha256 { get; private set; }
+        /// <summary>
+        /// BA: time to wait for the two large answers of Browse() (program tree, type information). A big program needs
+        /// longer to collect them than the read timeout allows; the larger of both values is used.
+        /// </summary>
+        public int BrowseTimeoutMs = 30000;
 
         public static string NormalizeFingerprint(string fingerprint)
         {
@@ -463,6 +468,7 @@ namespace S7CommPlusDriver
             m_client = new S7Client();
             m_client.KeyLogFile = KeyLogFile;   // BA: null = no key log
             m_client.PLCPort = Port;
+            m_client.ConnTimeout = m_ReadTimeout;   // BA: see MsgSocket.Connect
             if (TlsGroups != null) m_client.TlsGroups = TlsGroups;
             ConnectStep = "tcp";
             PeerCertificateDer = null;
@@ -617,6 +623,17 @@ namespace S7CommPlusDriver
         {
             DeleteObject(m_SessionId);
             m_client.Disconnect();
+        }
+
+        /// <summary>
+        /// BA: closes the TCP connection without saying goodbye to the PLC. For a connection that is out of step (an
+        /// answer did not come in time and may still arrive), where Disconnect() would only wait for another timeout.
+        /// </summary>
+        public void Abort()
+        {
+            m_client.Disconnect();
+            m_SessionId = 0;
+            m_SessionId2 = 0;
         }
 
         /// <summary>
@@ -787,6 +804,15 @@ namespace S7CommPlusDriver
                 {
                     errors[chunk_startIndex + (int)ev.Key - 1] = ev.Value;
                 }
+                // BA: the PLC refused the whole request (no list of single errors). Without this the caller would
+                // take it for a successful write, as an item without an error value counts as written.
+                if (setMultiVarRes.ReturnValue != 0 && setMultiVarRes.ErrorValues.Count == 0)
+                {
+                    for (int i = 0; i < count_perChunk; i++)
+                    {
+                        errors[chunk_startIndex + i] = setMultiVarRes.ReturnValue;
+                    }
+                }
                 chunk_startIndex += count_perChunk;
 
             } while (chunk_startIndex < addresslist.Count);
@@ -856,7 +882,7 @@ namespace S7CommPlusDriver
                 return res;
             }
             m_LastError = 0;
-            WaitForNewS7plusReceived(m_ReadTimeout);
+            WaitForNewS7plusReceived(Math.Max(m_ReadTimeout, BrowseTimeoutMs));   // BA: see BrowseTimeoutMs
             if (m_LastError != 0)
             {
                 return m_LastError;
@@ -978,7 +1004,7 @@ namespace S7CommPlusDriver
                 return res;
             }
             m_LastError = 0;
-            WaitForNewS7plusReceived(m_ReadTimeout);
+            WaitForNewS7plusReceived(Math.Max(m_ReadTimeout, BrowseTimeoutMs));   // BA: see BrowseTimeoutMs
             if (m_LastError != 0)
             {
                 return m_LastError;

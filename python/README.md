@@ -1,6 +1,6 @@
 # s7plus-open (Python)
 
-Read-only client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS. The package calls the native library of
+Client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS. The package calls the native library of
 [s7plus-open](https://github.com/Tomoash/s7plus-open) with ctypes; no .NET installation is needed.
 
 ```python
@@ -17,6 +17,14 @@ with s7plus_open.PlcClient("192.168.0.1") as plc:
 
 Command line: `python -m s7plus_open cert 192.168.0.1`, then
 `python -m s7plus_open info|blocks|browse|read|alarms|dump 192.168.0.1 --cert AA:BB:...`.
+
+Writing has to be switched on for the client:
+
+```python
+with s7plus_open.PlcClient("192.168.0.1", allow_write=True) as plc:
+    plc.connect(cert_sha256="AA:BB:...")
+    print(plc.write({"MyDb.Setpoint": 12.5, "MyDb.Start": True}))
+```
 
 OpenSSL 3: on Windows the libraries of the running Python are used, on Linux / macOS those of the system.
 `S7PLUS_OPENSSL_DIR` overrides the folder.

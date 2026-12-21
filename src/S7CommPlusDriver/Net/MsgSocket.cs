@@ -80,7 +80,16 @@ namespace S7CommPlusDriver
 					try
 					{
 						CreateSocket();
-						TCPSocket.Connect(Host, Port);
+						// BA: upstream used the blocking Connect(); without an answer (device switched off, packets
+						// dropped by a firewall) it returned only after the timeout of the operating system.
+						IAsyncResult result = TCPSocket.BeginConnect(Host, Port, null, null);
+						if (result.AsyncWaitHandle.WaitOne(_ConnectTimeout, true))
+							TCPSocket.EndConnect(result);
+						else
+						{
+							Close();
+							LastError = S7Consts.errTCPConnectionTimeout;
+						}
 					}
 					catch
 					{

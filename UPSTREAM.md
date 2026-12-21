@@ -9,8 +9,8 @@ refers to).
 Everything else (`src/S7PlusOpen`, `src/S7PlusOpen.Native`, `include`, `python`, `examples`, `tests`) is new and
 under the same licence, LGPL-3.0-or-later.
 
-Upstream calls itself a development version. s7plus-open only reads; it does not use the write functions of the
-driver.
+Upstream calls itself a development version. Of its write functions s7plus-open uses `WriteValues()` only (writing
+variables, off by default); the function that changes the operating state is not used.
 
 ## Changes to the driver
 
@@ -22,7 +22,9 @@ All changes in the C# sources are marked with `BA:`.
 | `OpenSSL/DllNames.*.cs`, `Native.cs` | OpenSSL library names chosen at build time for net472 (`-p:OpenSslNaming=x64` or `plain`); bindings for the peer certificate (`SSL_get1_peer_certificate`, `i2d_X509`, `X509_free`) |
 | `OpenSSL/Resolver.cs` (new) | on .NET 8 / NativeAOT the OpenSSL 3 libraries are looked up at run time: `S7PLUS_OPENSSL_DIR`, then `libssl-3-x64.dll`, `libssl-3.dll`, `libssl.so.3`, `libssl.3.dylib` |
 | `OpenSSL/OpenSSLConnector.cs` | `GetPeerCertificateDer()` |
-| `Net/S7Client.cs` | TLS key log only when `KeyLogFile` is set (upstream always wrote `key_*.log` into the working directory); `GetPeerCertificateDer()`; `TlsGroups` - only classic key exchange groups are offered (with OpenSSL 3.5 the default ClientHello carries a post-quantum key share and has about 1450 bytes, the CPU accepts TPDUs up to 1024 bytes and resets the connection); TLS data larger than one TPDU are cut into several data TPDUs (upstream TODO); packets are built in their own buffer, not in the buffer of the receive thread; `MaxTlsPacket` |
+| `Net/S7Client.cs` | TLS key log only when `KeyLogFile` is set (upstream always wrote `key_*.log` into the working directory); `GetPeerCertificateDer()`; `TlsGroups` - only classic key exchange groups are offered (with OpenSSL 3.5 the default ClientHello carries a post-quantum key share and has about 1450 bytes, the CPU accepts TPDUs up to 1024 bytes and resets the connection); TLS data larger than one TPDU are cut into several data TPDUs (upstream TODO); packets are built in their own buffer, not in the buffer of the receive thread; `MaxTlsPacket`; `Disconnect()` closes the socket before it waits for the receive thread |
+| `Net/MsgSocket.cs` | `Connect()` ends after `ConnectTimeout`; upstream waited for the timeout of the operating system |
+| `ClientApi/Browser.cs` | `VarInfo.HmiReadonly` - attribute "HMI read only" of the variable or of a struct it is in |
 | `Net/S7Consts.cs` | `errTlsNoPeerCertificate`, `errTlsCertificateMismatch` |
-| `S7CommPlusConnection.cs` | `PinnedCertificateSha256` (checked right after the TLS handshake, before the session is set up and before a password is used), `HandshakeOnly`, `KeyLogFile`, `Port`, `PeerCertificateDer`, `PeerCertificateSha256`; a failed InitSSL answer no longer returns 0; `ConnectStep` (where `Connect()` stopped - InitSSL and TLS time out with the same code); `TlsGroups`, `MaxTlsPacket`; `ExploreObject()` - explore of one object without its children; OpenSSL resolver registered in `Connect()` |
+| `S7CommPlusConnection.cs` | `PinnedCertificateSha256` (checked right after the TLS handshake, before the session is set up and before a password is used), `HandshakeOnly`, `KeyLogFile`, `Port`, `PeerCertificateDer`, `PeerCertificateSha256`; a failed InitSSL answer no longer returns 0; `ConnectStep` (where `Connect()` stopped - InitSSL and TLS time out with the same code); `TlsGroups`, `MaxTlsPacket`; `BrowseTimeoutMs`; `Abort()`; `WriteValues()` reports an error for every item when the CPU refuses the whole request (upstream returned no error); `ExploreObject()` - explore of one object without its children; OpenSSL resolver registered in `Connect()` |
 | removed | `OpenSSL-dll-x64`, `OpenSSL-dll-x86` (binaries), `S7CommPlusGUIBrowser`, `DriverTest`, `plc`, old project files |

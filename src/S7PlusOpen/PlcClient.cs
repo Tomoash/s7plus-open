@@ -1,4 +1,4 @@
-// s7plus-open - read-only S7CommPlus client. LGPL-3.0-or-later, see LICENSE.
+// s7plus-open - S7CommPlus client. LGPL-3.0-or-later, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
@@ -12,10 +12,10 @@ using S7CommPlusDriver.ClientApi;
 namespace S7PlusOpen
 {
     /// <summary>
-    /// Read-only connection to an S7-1500 / S7-1200 CPU over S7CommPlus with TLS (ISO-on-TCP, port 102).
+    /// Connection to an S7-1500 / S7-1200 CPU over S7CommPlus with TLS (ISO-on-TCP, port 102).
     /// The certificate of the CPU must be pinned: read it with <see cref="GetCertificate"/>, check it against
-    /// TIA Portal once, then pass its SHA-256 to <see cref="Connect"/>. This version only reads; it has no
-    /// write, RUN/STOP or download functions. Not thread safe for parallel calls; calls are serialized.
+    /// TIA Portal once, then pass its SHA-256 to <see cref="Connect"/>. It reads; variables are written
+    /// only after <see cref="AllowWrite"/> was set. There are no RUN/STOP or download functions. Not thread safe for parallel calls; calls are serialized.
     /// </summary>
     public sealed class PlcClient : IDisposable
     {
@@ -45,6 +45,16 @@ namespace S7PlusOpen
 
         /// <summary>Items per read request.</summary>
         public int BatchSize = 50;
+        /// <summary>
+        /// Write() is refused until this is set. Off by default, so that a program that only reads cannot change
+        /// anything in the CPU by mistake.
+        /// </summary>
+        public bool AllowWrite = false;
+        /// <summary>
+        /// Time to wait for the two large answers of a browse (default 30 s, never less than the read timeout).
+        /// The first Read() by name browses too.
+        /// </summary>
+        public int BrowseTimeoutMs = 30000;
         public string Host { get; }
         public int Port { get; }
         public int TimeoutMs { get; }
@@ -52,6 +62,7 @@ namespace S7PlusOpen
 
         private S7CommPlusConnection _conn;
         private Dictionary<string, VarInfo> _vars;
+        private Dictionary<uint, string> _stamps;       // data block -> time of its interface when it was browsed
         private readonly object _lock = new object();
         private static readonly Regex s_access = new Regex("^[0-9A-Fa-f]+(\\.[0-9A-Fa-f]+)+$");
 
@@ -105,7 +116,7 @@ namespace S7PlusOpen
             lock (_lock)
             {
                 Close();
-                var c = new S7CommPlusConnection { Port = Port, PinnedCertificateSha256 = certificateSha256 };
+                var c = new S7CommPlusConnection { Port = Port, PinnedCertificateSha256 = certificateSha256, BrowseTimeoutMs = BrowseTimeoutMs };
                 int res = c.Connect(Host, password ?? "", user ?? "", TimeoutMs);
                 if (res != 0)
                 {
@@ -123,9 +134,29 @@ namespace S7PlusOpen
                 if (_conn == null) return;
                 try { _conn.Disconnect(); }
                 catch (Exception) { /* the CPU may have closed the connection already */ }
-                _conn = null;
-                _vars = null;
+                Forget();
             }
+        }
+
+        private void Forget()
+        {
+            _conn = null;
+            _vars = null;
+            _stamps = null;
+        }
+
+        private static bool NoAnswer(int code) { return code == S7Consts.errTCPDataReceive || code == S7Consts.errTCPDataSend || code == S7Consts.errTCPNotConnected; }
+
+        /// <summary>
+        /// A request failed as a whole. The connection is closed: the answer may still arrive and would be taken for
+        /// the answer to the next request. The caller connects again.
+        /// </summary>
+        private S7PlusException Broken(int code)
+        {
+            var c = _conn;
+            Forget();
+            try { c?.Abort(); } catch (Exception) { /* closed already */ }
+            return Error(code, null);
         }
 
         public void Dispose() { Close(); }
@@ -184,7 +215,7 @@ namespace S7PlusOpen
             {
                 var conn = Conn();
                 int res = conn.GetListOfDatablocks(out List<S7CommPlusConnection.DatablockInfo> dbs);
-                if (res != 0) throw Error(res, null);
+                if (res != 0) throw Broken(res);
                 foreach (var d in dbs) rids.Add(new KeyValuePair<string, uint>("DB", d.db_block_relid));
             }
             foreach (string kind in new[] { "FB", "FC", "OB" })
@@ -234,7 +265,7 @@ namespace S7PlusOpen
             lock (_lock)
             {
                 int res = Conn().GetCommentsXml(rid, out string lines, out string block);
-                if (res != 0) throw Error(res, null);
+                if (res != 0) throw NoAnswer(res) ? Broken(res) : Error(res, null);
                 return new Comments { Rid = rid, LineCommentsXml = lines, BlockCommentXml = block };
             }
         }
@@ -250,7 +281,7 @@ namespace S7PlusOpen
                 {
                     Name = v.Name, Access = v.AccessSequence, Softdatatype = v.Softdatatype,
                     TypeName = Values.SoftdatatypeName(v.Softdatatype), OptimizedOffset = v.OptAddress,
-                    StandardOffset = v.NonOptAddress, StandardBit = v.NonOptBitoffset,
+                    StandardOffset = v.NonOptAddress, StandardBit = v.NonOptBitoffset, ReadOnly = v.HmiReadonly,
                 });
             }
             return list;
@@ -261,10 +292,19 @@ namespace S7PlusOpen
             lock (_lock)
             {
                 if (_vars != null) return _vars;
+                Conn().BrowseTimeoutMs = BrowseTimeoutMs;
                 int res = Conn().Browse(out List<VarInfo> vars);
-                if (res != 0) throw Error(res, null);
+                if (res != 0) throw Broken(res);
                 var map = new Dictionary<string, VarInfo>(vars.Count, StringComparer.Ordinal);
-                foreach (var v in vars) map[v.Name] = v;
+                var blocks = new HashSet<uint>();
+                foreach (var v in vars)
+                {
+                    map[v.Name] = v;
+                    uint area = Area(v);
+                    if (IsDb(area)) blocks.Add(area);
+                }
+                // read after the browse: a change in between is then found by the next check at the latest
+                _stamps = ReadStamps(blocks);
                 _vars = map;
                 return map;
             }
@@ -277,7 +317,8 @@ namespace S7PlusOpen
         public List<ReadResult> Read(IEnumerable<string> names)
         {
             var items = new List<string>(names);
-            var vars = BrowseRaw();
+            // access sequences need no browse
+            var vars = items.TrueForAll(n => s_access.IsMatch(n ?? "")) ? new Dictionary<string, VarInfo>() : BrowseRaw();
             var results = new ReadResult[items.Count];
             var pending = new List<int>();
             var addresses = new List<ItemAddress>();
@@ -351,6 +392,198 @@ namespace S7PlusOpen
             return plain != null ? Convert.ToString(plain, System.Globalization.CultureInfo.InvariantCulture) : raw.Value.ToString();
         }
 
+        // ------------------------------------------------------------------------------------------ changes of the program
+        /// <summary>
+        /// True when the program in the CPU was changed so that addresses found by the last browse are no longer
+        /// valid for the given names. The next Read(), Write() or Browse() then has to browse again: call
+        /// <see cref="Refresh"/>. Costs one attribute per data block and one small request per used area (I, Q, M).
+        /// </summary>
+        public bool HasChanged(IEnumerable<string> names)
+        {
+            lock (_lock)
+            {
+                Conn();
+                if (_vars == null) return false;                // nothing browsed yet, nothing can be out of date
+                var used = new List<VarInfo>();
+                foreach (string n in names) if (n != null && _vars.TryGetValue(n, out VarInfo v)) used.Add(v);
+                return Changed(used);
+            }
+        }
+
+        /// <summary>Forgets the variables of the last browse; the next Read(), Write() or Browse() asks the CPU again.</summary>
+        public void Refresh()
+        {
+            lock (_lock) { _vars = null; _stamps = null; }
+        }
+
+        private static uint Area(VarInfo v) { return new ItemAddress(v.AccessSequence).AccessArea; }
+
+        private static bool IsDb(uint area) { return area >> 16 == BlockAreas["DB"]; }
+
+        private Dictionary<uint, string> ReadStamps(ICollection<uint> blocks)
+        {
+            var pairs = new List<KeyValuePair<uint, uint>>();
+            foreach (uint b in blocks) pairs.Add(new KeyValuePair<uint, uint>(b, AttrInterfaceChanged));
+            var raw = ReadPairs(pairs);
+            var stamps = new Dictionary<uint, string>();
+            for (int i = 0; i < pairs.Count; i++)
+                stamps[pairs[i].Key] = raw[i].Error + ";" + (raw[i].Value == null ? "" : raw[i].Value.ToString());
+            return stamps;
+        }
+
+        private bool Changed(List<VarInfo> used)
+        {
+            var blocks = new HashSet<uint>();
+            var areas = new Dictionary<uint, List<VarInfo>>();
+            foreach (var v in used)
+            {
+                uint area = Area(v);
+                if (IsDb(area)) blocks.Add(area);
+                else if (areas.TryGetValue(area, out var list)) list.Add(v);
+                else areas[area] = new List<VarInfo> { v };
+            }
+            if (blocks.Count > 0)
+            {
+                foreach (var now in ReadStamps(blocks))
+                    if (!_stamps.TryGetValue(now.Key, out string then) || then != now.Value) return true;
+            }
+            foreach (var a in areas) if (AreaChanged(a.Key, a.Value)) return true;
+            return false;
+        }
+
+        /// <summary>I, Q, M, timers and counters have no time of change: compare name, id and type of the used tags.</summary>
+        private bool AreaChanged(uint area, List<VarInfo> used)
+        {
+            if (!s_areaTypes.TryGetValue(area, out uint typeInfo)) return false;
+            int res = Conn().GetTypeInformation(typeInfo, out List<PObject> objs);
+            if (res != 0) throw Broken(res);
+            var tags = new Dictionary<string, KeyValuePair<uint, uint>>();
+            foreach (var o in objs)
+            {
+                if (o.RelationId != typeInfo || o.VartypeList == null || o.VarnameList == null) continue;
+                for (int i = 0; i < o.VartypeList.Elements.Count && i < o.VarnameList.Names.Count; i++)
+                {
+                    var e = o.VartypeList.Elements[i];
+                    tags[o.VarnameList.Names[i]] = new KeyValuePair<uint, uint>(e.LID, e.Softdatatype);
+                }
+            }
+            foreach (var v in used)
+            {
+                // "MArea.Tag" or, for a tag of a structured type, "MArea.Tag.Member": the tag decides. A tag name may
+                // contain a dot, therefore look for the longest one that fits.
+                string rest = v.Name.Substring(v.Name.IndexOf('.') + 1);
+                string name = rest;
+                while (name.Length > 0 && !tags.ContainsKey(name))
+                {
+                    int cut = name.LastIndexOfAny(new[] { '.', '[' });
+                    name = cut > 0 ? name.Substring(0, cut) : "";
+                }
+                if (name.Length == 0) return true;
+                var now = tags[name];
+                if (now.Key != new ItemAddress(v.AccessSequence).LID[0]) return true;
+                if (name == rest && now.Value != v.Softdatatype) return true;
+            }
+            return false;
+        }
+
+        // relation ids of the areas and of their type information (see Browse() of the driver)
+        private static readonly Dictionary<uint, uint> s_areaTypes = new Dictionary<uint, uint>
+        {
+            { Ids.NativeObjects_theIArea_Rid, 0x90010000 }, { Ids.NativeObjects_theQArea_Rid, 0x90020000 },
+            { Ids.NativeObjects_theMArea_Rid, 0x90030000 }, { Ids.NativeObjects_theS7Timers_Rid, 0x90050000 },
+            { Ids.NativeObjects_theS7Counters_Rid, 0x90060000 },
+        };
+
+        // ------------------------------------------------------------------------------------------ writing
+        /// <summary>
+        /// Writes variables by symbolic name (as returned by Browse). Needs <see cref="AllowWrite"/>.
+        /// Before anything is sent the program in the CPU is checked for changes; when it changed, the variables are
+        /// browsed again, so that a value never ends up in the place where another variable used to be. A value that
+        /// does not fit the type, an unknown name or a variable that is read only for HMI gives an error for that item
+        /// and is not sent; the other items are written. When the CPU does not answer, an exception says so - whether
+        /// the values were taken over is then not known.
+        /// Numbers for all numeric types and bool for Bool; text for String, WString, Char, WChar; Time and Time_Of_Day
+        /// in ms, LTime in ns; Date, LDT and DTL as ISO text (Date also in days since 1990, LDT in ns since 1970).
+        /// </summary>
+        public List<WriteResult> Write(IEnumerable<KeyValuePair<string, object>> values)
+        {
+            if (!AllowWrite) throw new S7PlusException("Writing is not allowed for this client (AllowWrite).");
+            var items = new List<KeyValuePair<string, object>>(values);
+            var results = new List<WriteResult>();
+            foreach (var i in items) results.Add(new WriteResult { Name = i.Key ?? "" });
+            if (items.Count == 0) return results;
+            lock (_lock)
+            {
+                var vars = BrowseRaw();
+                var used = new List<VarInfo>();
+                foreach (var i in items) if (i.Key != null && vars.TryGetValue(i.Key, out VarInfo v)) used.Add(v);
+                if (Changed(used))
+                {
+                    Refresh();
+                    vars = BrowseRaw();
+                }
+                var pending = new List<int>();
+                var addresses = new List<ItemAddress>();
+                var infos = new List<VarInfo>();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (items[i].Key == null || !vars.TryGetValue(items[i].Key, out VarInfo v)) results[i].Error = "unknown name";
+                    else if (v.HmiReadonly) results[i].Error = "the variable is read only for HMI";
+                    else if (!WriteValue.Supported(v.Softdatatype))
+                        results[i].Error = "variables of the type " + Values.SoftdatatypeName(v.Softdatatype) + " cannot be written";
+                    else { pending.Add(i); infos.Add(v); addresses.Add(new ItemAddress(v.AccessSequence)); }
+                }
+                var current = ReadCurrent(infos, addresses);
+                var send = new List<int>();
+                var sendAddresses = new List<ItemAddress>();
+                var sendValues = new List<PValue>();
+                for (int k = 0; k < pending.Count; k++)
+                {
+                    int i = pending[k];
+                    try
+                    {
+                        sendValues.Add(WriteValue.Convert(infos[k].Softdatatype, items[i].Value, current[k]));
+                        sendAddresses.Add(addresses[k]);
+                        send.Add(i);
+                    }
+                    catch (Exception e) when (e is FormatException || e is OverflowException)
+                    {
+                        results[i].Error = e.Message;
+                    }
+                }
+                int batch = Math.Max(1, BatchSize);
+                for (int from = 0; from < send.Count; from += batch)
+                {
+                    int n = Math.Min(batch, send.Count - from);
+                    int res = Conn().WriteValues(sendAddresses.GetRange(from, n), sendValues.GetRange(from, n), out List<ulong> errors);
+                    if (res != 0)
+                    {
+                        var e = Broken(res);
+                        throw new S7PlusException("The CPU did not confirm the write, the values may or may not have been taken over: " + e.Message, e.Code, e.Step);
+                    }
+                    for (int k = 0; k < n; k++)
+                    {
+                        var r = results[send[from + k]];
+                        r.ErrorCode = errors[k];
+                        r.Ok = errors[k] == 0;
+                        if (!r.Ok) r.Error = "the CPU refused the value, error 0x" + errors[k].ToString("X");
+                    }
+                }
+            }
+            return results;
+        }
+
+        private object[] ReadCurrent(List<VarInfo> infos, List<ItemAddress> addresses)
+        {
+            var current = new object[infos.Count];
+            var which = new List<int>();
+            for (int i = 0; i < infos.Count; i++) if (WriteValue.NeedsCurrent(infos[i].Softdatatype)) which.Add(i);
+            if (which.Count == 0) return current;
+            var raw = ReadAddresses(which.ConvertAll(i => addresses[i]));
+            for (int k = 0; k < which.Count; k++) current[which[k]] = raw[k].Error == 0 ? raw[k].Value : null;
+            return current;
+        }
+
         // ------------------------------------------------------------------------------------------ alarms
         /// <summary>Active alarms (program alarms, system diagnostics) with texts in the given language (LCID, e.g. 1033 = en-US).</summary>
         public List<Alarm> GetActiveAlarms(int languageId = 1033)
@@ -359,7 +592,7 @@ namespace S7PlusOpen
             lock (_lock)
             {
                 int res = Conn().GetActiveAlarms(out dais, languageId);
-                if (res != 0) throw Error(res, null);
+                if (res != 0) throw NoAnswer(res) ? Broken(res) : Error(res, null);
             }
             var list = new List<Alarm>();
             foreach (var d in dais)
@@ -439,7 +672,7 @@ namespace S7PlusOpen
                 {
                     var chunk = addresses.GetRange(i, Math.Min(batch, addresses.Count - i));
                     int res = conn.ReadValues(chunk, out List<object> values, out List<ulong> errors);
-                    if (res != 0) throw Error(res, null);
+                    if (res != 0) throw Broken(res);
                     for (int k = 0; k < chunk.Count; k++)
                     {
                         result.Add(new Raw

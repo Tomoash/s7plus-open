@@ -497,9 +497,9 @@ namespace S7CommPlusDriver
 		public int Disconnect()
 		{
 			m_runThread_DoStop = true;
-			m_runThread?.Join();
-
+			// BA: close first - the receive thread then ends at once instead of waiting for its read timeout (2 s)
 			Socket.Close();
+			m_runThread?.Join();
 			
 			return 0;
 		}

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - unreleased
+## 0.2.0 - 2026-12-21
 
 - **Writing variables by name** (`write` / `Write` / `s7p_write`, command line `write`). It is off until it is switched
   on for the client (`allow_write=True`, `AllowWrite`, `s7p_allow_write`). Values that do not fit the type are refused,
@@ -18,7 +18,7 @@
 - Simulated CPU for the tests (`python/tests/sim_cpu.py`): browse, read, write, download, access protection.
 - CI builds Linux arm64 too.
 
-## 0.1.0 - unreleased
+## 0.1.0 - 2026-12-20
 
 First version, read only.
 

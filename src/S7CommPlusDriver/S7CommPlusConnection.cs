@@ -215,7 +215,7 @@ namespace S7CommPlusDriver
 
             if (Expired)
             {
-                Console.WriteLine("S7CommPlusConnection - WaitForNewS7plusReceived: ERROR: Timeout!");
+                DriverLog.WriteLine("S7CommPlusConnection - WaitForNewS7plusReceived: ERROR: Timeout!");
                 m_LastError = S7Consts.errTCPDataReceive;
             }
         }
@@ -367,7 +367,7 @@ namespace S7CommPlusDriver
                 // As we don't have a trailer on this types, it's not possible that they are transmitted as fragments.
                 if (protoVersion == ProtocolVersion.SystemEvent)
                 {
-                    Console.WriteLine("S7CommPlusConnection - OnDataReceived: ProtocolVersion 0xfe SystemEvent received");
+                    DriverLog.WriteLine("S7CommPlusConnection - OnDataReceived: ProtocolVersion 0xfe SystemEvent received");
                     m_ReceivedTempPDU.Write(PDU, pos, s7HeaderDataLen);
                     pos += s7HeaderDataLen;
                     // Create SystemEventObject
@@ -378,13 +378,13 @@ namespace S7CommPlusDriver
                     var sysevt = SystemEvent.DeserializeFromPdu(m_ReceivedTempPDU);
                     if (sysevt.IsFatalError())
                     {
-                        Console.WriteLine("S7CommPlusConnection - OnDataReceived: SystemEvent has fatal error");
+                        DriverLog.WriteLine("S7CommPlusConnection - OnDataReceived: SystemEvent has fatal error");
                         // Termination neccessary
                         m_LastError = S7Consts.errIsoInvalidPDU;
                     }
                     else
                     {
-                        Console.WriteLine("S7CommPlusConnection - OnDataReceived: SystemEvent with non fatal error, do nothing");
+                        DriverLog.WriteLine("S7CommPlusConnection - OnDataReceived: SystemEvent with non fatal error, do nothing");
                     }
                 }
                 else
@@ -441,19 +441,19 @@ namespace S7CommPlusDriver
         {
             if (response == null)
             {
-                Console.WriteLine("checkResponseWithIntegrity: ERROR! response == null");
+                DriverLog.WriteLine("checkResponseWithIntegrity: ERROR! response == null");
                 return S7Consts.errIsoInvalidPDU;
             }
             if (request.SequenceNumber != response.SequenceNumber)
             {
-                Console.WriteLine(String.Format("checkResponseWithIntegrity: ERROR! SeqenceNumber of Response ({0}) doesn't match Request ({1})", response.SequenceNumber, request.SequenceNumber));
+                DriverLog.WriteLine(String.Format("checkResponseWithIntegrity: ERROR! SeqenceNumber of Response ({0}) doesn't match Request ({1})", response.SequenceNumber, request.SequenceNumber));
                 return S7Consts.errIsoInvalidPDU;
             }
             // Overflow is possible and allowed
             UInt32 reqIntegCheck = (UInt32)request.SequenceNumber + request.IntegrityId;
             if (response.IntegrityId != reqIntegCheck)
             {
-                Console.WriteLine(String.Format("checkResponseWithIntegrity: ERROR! IntegrityId of the Response ({0}) doesn't match Request ({1})", response.IntegrityId, reqIntegCheck));
+                DriverLog.WriteLine(String.Format("checkResponseWithIntegrity: ERROR! IntegrityId of the Response ({0}) doesn't match Request ({1})", response.IntegrityId, reqIntegCheck));
                 // Don't return this as error so far
             }
             return 0;
@@ -516,7 +516,7 @@ namespace S7CommPlusDriver
             sslRes = InitSslResponse.DeserializeFromPdu(m_ReceivedPDU);
             if (sslRes == null)
             {
-                Console.WriteLine("S7CommPlusConnection - Connect: InitSslResponse with Error!");
+                DriverLog.WriteLine("S7CommPlusConnection - Connect: InitSslResponse with Error!");
                 m_client.Disconnect();
                 return S7Consts.errIsoInvalidPDU;   // BA: m_LastError is 0 here, Connect() must not report success
             }
@@ -566,7 +566,7 @@ namespace S7CommPlusDriver
             var createObjRes = CreateObjectResponse.DeserializeFromPdu(m_ReceivedPDU);
             if (createObjRes == null)
             {
-                Console.WriteLine("S7CommPlusConnection - Connect: CreateObjectResponse with Error!");
+                DriverLog.WriteLine("S7CommPlusConnection - Connect: CreateObjectResponse with Error!");
                 m_client.Disconnect();
                 return S7Consts.errIsoInvalidPDU;
             }
@@ -574,7 +574,7 @@ namespace S7CommPlusDriver
             // Usually the first is used for polling data, and the 2nd for jobs which use notifications, e.g. alarming, subscriptions.
             m_SessionId = createObjRes.ObjectIds[0];
             m_SessionId2 = createObjRes.ObjectIds[1];
-            Console.WriteLine("S7CommPlusConnection - Connect: Using SessionId=0x" + String.Format("{0:X04}", m_SessionId));
+            DriverLog.WriteLine("S7CommPlusConnection - Connect: Using SessionId=0x" + String.Format("{0:X04}", m_SessionId));
 
             // Evaluate Struct 314
             PValue sval = createObjRes.ResponseObject.GetAttribute(Ids.ServerSessionVersion);
@@ -603,7 +603,7 @@ namespace S7CommPlusDriver
             var setMultiVarRes = SetMultiVariablesResponse.DeserializeFromPdu(m_ReceivedPDU);
             if (setMultiVarRes == null)
             {
-                Console.WriteLine("S7CommPlusConnection - Connect: SetMultiVariablesResponse with Error!");
+                DriverLog.WriteLine("S7CommPlusConnection - Connect: SetMultiVariablesResponse with Error!");
                 m_client.Disconnect();
                 return S7Consts.errIsoInvalidPDU;
             }
@@ -630,7 +630,7 @@ namespace S7CommPlusDriver
 
             // If everything has been error-free up to this point, then the connection has been established successfully.
             ConnectStep = "connected";
-            Console.WriteLine("S7CommPlusConnection - Connect: Time for connection establishment: " + (Environment.TickCount - Elapsed) + " ms.");
+            DriverLog.WriteLine("S7CommPlusConnection - Connect: Time for connection establishment: " + (Environment.TickCount - Elapsed) + " ms.");
             return 0;
         }
 
@@ -689,7 +689,7 @@ namespace S7CommPlusDriver
                 }
                 if (delObjRes.ReturnValue != 0)
                 {
-                    Console.WriteLine("S7CommPlusConnection - DeleteSession: Executed with Error! ReturnValue=" + delObjRes.ReturnValue);
+                    DriverLog.WriteLine("S7CommPlusConnection - DeleteSession: Executed with Error! ReturnValue=" + delObjRes.ReturnValue);
                     res = -1;
                 }
             }
@@ -742,7 +742,7 @@ namespace S7CommPlusDriver
                 // ReturnValue shows also an error, if only one single variable could not be read
                 if (getMultiVarRes.ReturnValue != 0)
                 {
-                    Console.WriteLine("S7CommPlusConnection - ReadValues: Executed with Error! ReturnValue=" + getMultiVarRes.ReturnValue);
+                    DriverLog.WriteLine("S7CommPlusConnection - ReadValues: Executed with Error! ReturnValue=" + getMultiVarRes.ReturnValue);
                 }
 
                 // TODO: If a variable could not be read, there is no value, but there is an ErrorValue.
@@ -812,7 +812,7 @@ namespace S7CommPlusDriver
                 // ReturnValue shows also an error, if only one single variable could not be written
                 if (setMultiVarRes.ReturnValue != 0)
                 {
-                    Console.WriteLine("S7CommPlusConnection - WriteValues: Write with errors. ReturnValue=" + setMultiVarRes.ReturnValue);
+                    DriverLog.WriteLine("S7CommPlusConnection - WriteValues: Write with errors. ReturnValue=" + setMultiVarRes.ReturnValue);
                 }
 
                 foreach (var ev in setMultiVarRes.ErrorValues)
@@ -860,7 +860,7 @@ namespace S7CommPlusDriver
             var setVarRes = SetVariableResponse.DeserializeFromPdu(m_ReceivedPDU);
             if (setVarRes == null)
             {
-                Console.WriteLine("S7CommPlusConnection - Connect: SetVariableResponse with Error!");
+                DriverLog.WriteLine("S7CommPlusConnection - Connect: SetVariableResponse with Error!");
                 m_client.Disconnect();
                 return S7Consts.errIsoInvalidPDU;
             }

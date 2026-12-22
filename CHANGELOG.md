@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Data that is no valid S7CommPlus (another device behind the address, a disturbed connection) ends the connection
+  with an error. Before, the exception in the receive thread ended the whole process.
+- The receive thread is a background thread: a connection that was not closed no longer keeps a program or a service
+  from ending. A connection closed by the driver is reported to the waiting request at once.
+- `SSL_CTX` and `SSL` are freed on `Close` (before, every connect left about 14 kB behind).
+- `S7CommPlusDriver.DriverLog.Writer` takes the messages of the driver; the default is the console as before.
+- The NuGet package contains the GPL text the LGPL refers to, the third-party notices (now with Sharp7) and the licence
+  of zlib.net.
+
 ## 0.2.0 - 2026-12-21
 
 - **Writing variables by name** (`write` / `Write` / `s7p_write`, command line `write`). It is off until it is switched

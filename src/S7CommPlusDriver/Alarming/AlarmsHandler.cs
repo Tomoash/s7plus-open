@@ -102,7 +102,7 @@ namespace S7CommPlusDriver
             var createObjRes = CreateObjectResponse.DeserializeFromPdu(m_ReceivedPDU);
             if (createObjRes == null)
             {
-                Console.WriteLine("AlarmSubscription - Create: CreateObjectResponse with Error!");
+                DriverLog.WriteLine("AlarmSubscription - Create: CreateObjectResponse with Error!");
                 return S7Consts.errIsoInvalidPDU;
             }
 
@@ -115,7 +115,7 @@ namespace S7CommPlusDriver
             {
                 // If creating a subscription fails, the object is still created and should be deleted.
                 // At least deleting it, gives no error.
-                Console.WriteLine(String.Format("AlarmSubscription - Create: Failed with Returnvalue = 0x{0:X8}", createObjRes.ReturnValue));
+                DriverLog.WriteLine(String.Format("AlarmSubscription - Create: Failed with Returnvalue = 0x{0:X8}", createObjRes.ReturnValue));
                 res = S7Consts.errCliInvalidParams;
             }
 
@@ -129,7 +129,7 @@ namespace S7CommPlusDriver
 
             for (int i = 1; i <= untilNumberOfAlarms; i++)
             {
-                Console.WriteLine(Environment.NewLine + "WaitForAlarmNotifications(): *** Loop #" + i.ToString() + " ***");
+                DriverLog.WriteLine(Environment.NewLine + "WaitForAlarmNotifications(): *** Loop #" + i.ToString() + " ***");
                 m_LastError = 0;
                 WaitForNewS7plusReceived(waitTimeout);
                 if (m_LastError != 0)
@@ -140,21 +140,21 @@ namespace S7CommPlusDriver
                 var noti = Notification.DeserializeFromPdu(m_ReceivedPDU);
                 if (noti == null)
                 {
-                    Console.WriteLine("Notification == null!");
+                    DriverLog.WriteLine("Notification == null!");
                     return S7Consts.errIsoInvalidPDU;
                 }
                 else
                 {
                     Console.Write("Notification: CreditTick=" + noti.NotificationCreditTick + " SequenceNumber=" + noti.NotificationSequenceNumber);
-                    Console.WriteLine(String.Format(" PLC-Timestamp={0}.{1:D03}", noti.Add1Timestamp.ToString(), noti.Add1Timestamp.Millisecond));
+                    DriverLog.WriteLine(String.Format(" PLC-Timestamp={0}.{1:D03}", noti.Add1Timestamp.ToString(), noti.Add1Timestamp.Millisecond));
 
                     var dai = AlarmsDai.FromNotificationObject(noti.P2Objects[0], alarmTextsLanguageId);
-                    Console.WriteLine(dai.ToString());
+                    DriverLog.WriteLine(dai.ToString());
                     if (noti.NotificationCreditTick >= m_AlarmNextCreditLimit - 1) // Set new limit one tick before it expires, to get a constant flow of data
                     {
                         // CreditTick in Notification is only one byte
                         m_AlarmNextCreditLimit = (short)((m_AlarmNextCreditLimit + creditLimitStep) % 255);
-                        Console.WriteLine("--> Credit limit of " + noti.NotificationCreditTick + " reached. SetCreditLimit to " + m_AlarmNextCreditLimit.ToString());
+                        DriverLog.WriteLine("--> Credit limit of " + noti.NotificationCreditTick + " reached. SetCreditLimit to " + m_AlarmNextCreditLimit.ToString());
                         SubscriptionSetCreditLimit(m_AlarmNextCreditLimit);
                     }
                 }
@@ -166,7 +166,7 @@ namespace S7CommPlusDriver
         {
             int res;
             m_AlarmSubscriptionObjectId = 0;
-            Console.WriteLine(String.Format("SubscriptionDelete: Calling DeleteObject for SessionId2={0:X8}", SessionId2));
+            DriverLog.WriteLine(String.Format("SubscriptionDelete: Calling DeleteObject for SessionId2={0:X8}", SessionId2));
             res = DeleteObject(SessionId2);
             return res;
         }

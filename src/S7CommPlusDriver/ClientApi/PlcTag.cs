@@ -44,12 +44,12 @@ namespace S7CommPlusDriver.ClientApi
             int res;
             if (error != 0)
             {
-                Console.WriteLine("CheckErrorAndType(): error=" + error);
+                DriverLog.WriteLine("CheckErrorAndType(): error=" + error);
                 res = -1;
             }
             else if (valueObj.GetType() != checkType)
             {
-                Console.WriteLine("CheckErrorAndType(): Type of value is not as excpected. Expected: " + checkType + " Received: " + valueObj.GetType() + ".");
+                DriverLog.WriteLine("CheckErrorAndType(): Type of value is not as excpected. Expected: " + checkType + " Received: " + valueObj.GetType() + ".");
                 res = -1;
             }
             else

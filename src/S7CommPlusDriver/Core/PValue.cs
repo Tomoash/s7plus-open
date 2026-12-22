@@ -3178,7 +3178,7 @@ namespace S7CommPlusDriver
                     }
                     else
                     {
-                        Console.WriteLine("ValueStruct.Serialize(): Elements[0] is not of type ValueByteArray");
+                        DriverLog.WriteLine("ValueStruct.Serialize(): Elements[0] is not of type ValueByteArray");
                     }
                 }
             }

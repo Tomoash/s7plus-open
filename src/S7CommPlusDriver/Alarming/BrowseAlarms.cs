@@ -90,17 +90,17 @@ namespace S7CommPlusDriver
                     }
                     else
                     {
-                        Console.WriteLine("ExploreASAlarms(): stais is not ValueBlobSparseArray");
+                        DriverLog.WriteLine("ExploreASAlarms(): stais is not ValueBlobSparseArray");
                     }
                 }
                 else
                 {
-                    Console.WriteLine("ExploreASAlarms(): stais = null");
+                    DriverLog.WriteLine("ExploreASAlarms(): stais = null");
                 }
             }
             else
             {
-                Console.WriteLine("ExploreASAlarms(): staiclass = null");
+                DriverLog.WriteLine("ExploreASAlarms(): staiclass = null");
             }
             #endregion
 
@@ -160,12 +160,12 @@ namespace S7CommPlusDriver
                         }
                         else
                         {
-                            Console.WriteLine("ExploreASAlarms(): stais is not ValueBlobSparseArray");
+                            DriverLog.WriteLine("ExploreASAlarms(): stais is not ValueBlobSparseArray");
                         }
                     }
                     else
                     {
-                        Console.WriteLine("ExploreASAlarms(): stais = null");
+                        DriverLog.WriteLine("ExploreASAlarms(): stais = null");
                     }
                 }
             }

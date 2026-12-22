@@ -14,3 +14,5 @@ key*.log
 .venv/
 python/LICENSE
 python/COPYING
+python/THIRD_PARTY_NOTICES.md
+python/licenses/

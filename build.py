@@ -44,6 +44,15 @@ def vswhere_env() -> dict:
     return env
 
 
+def copy_licences(folder: str) -> None:
+    """LGPL, the GPL it refers to, and the notices of the third-party code compiled into the library."""
+    for name in ("LICENSE", "COPYING", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy2(os.path.join(ROOT, name), folder)
+    zlib = os.path.join(folder, "licenses", "zlib.net")
+    os.makedirs(zlib, exist_ok=True)
+    shutil.copy2(os.path.join(ROOT, "src", "Zlib.net", "LICENSE"), zlib)
+
+
 def import_lib(rid: str, native_dir: str) -> None:
     """Windows: s7plus_open.lib (import library for C / C++), written by the NativeAOT linker."""
     libs = glob.glob(os.path.join(ROOT, "src", "S7PlusOpen.Native", "bin", "Release", "*", rid, "native", "s7plus_open.lib"))
@@ -82,6 +91,7 @@ def main() -> int:
             import_lib(a.rid, native_dir)
         shutil.copy2(os.path.join(ROOT, "include", "s7plus_open.h"), native_dir)
         shutil.copy2(os.path.join(ROOT, "include", "s7plus_open.hpp"), native_dir)
+        copy_licences(native_dir)
 
     pkg = os.path.join(ROOT, "python", "src", "s7plus_open")
     if not a.no_wheel and os.path.isfile(os.path.join(native_dir, lib_name)):
@@ -89,8 +99,7 @@ def main() -> int:
             if not old.endswith(".py"):
                 os.remove(old)
         shutil.copy2(os.path.join(native_dir, lib_name), pkg)
-        for name in ("LICENSE", "COPYING"):                           # licence texts travel in the wheel
-            shutil.copy2(os.path.join(ROOT, name), os.path.join(ROOT, "python", name))
+        copy_licences(os.path.join(ROOT, "python"))                    # licence texts travel in the wheel
         shutil.rmtree(os.path.join(ROOT, "python", "build"), ignore_errors=True)
         run([sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", os.path.join(OUT, "python"), "."],
             cwd=os.path.join(ROOT, "python"))
@@ -101,7 +110,9 @@ def main() -> int:
         if sys.platform == "win32" and not env.get("S7PLUS_OPENSSL_DIR"):
             import _ssl                                                 # test with the OpenSSL of this Python
             env["S7PLUS_OPENSSL_DIR"] = os.path.dirname(_ssl.__file__)
-        run(["dotnet", "run", "--project", "tests/FakePlcTests", "-c", "Release"], env=env)
+        run(["dotnet", "run", "--project", "tests/FakePlcTests", "-c", "Release", "-f", "net8.0"], env=env)
+        if sys.platform == "win32":                                     # .NET Framework, the part without TLS
+            run(["dotnet", "run", "--project", "tests/FakePlcTests", "-c", "Release", "-f", "net472"], env=env)
         env = dict(os.environ, S7PLUS_OPEN_LIB=os.path.join(native_dir, lib_name))
         run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "python/tests"], env=env)
     print("done:", OUT)

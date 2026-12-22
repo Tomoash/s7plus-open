@@ -67,7 +67,7 @@ Not on PyPI yet. Install the wheel from the [releases](https://github.com/Tomoas
 (see Build):
 
 ```
-pip install s7plus_open-0.2.0-py3-none-win_amd64.whl
+pip install s7plus_open-0.2.1-py3-none-win_amd64.whl
 ```
 
 ```python
@@ -117,7 +117,7 @@ Command line: `python -m s7plus_open info|blocks|browse|read|alarms|dump <host> 
 
 ## C#
 
-Not on NuGet.org yet. Use `S7PlusOpen.0.2.0.nupkg` from the releases (add its folder as a local package source) or
+Not on NuGet.org yet. Use `S7PlusOpen.0.2.1.nupkg` from the releases (add its folder as a local package source) or
 reference `src/S7PlusOpen/S7PlusOpen.csproj` directly.
 
 ```csharp
@@ -134,6 +134,9 @@ using (var plc = new PlcClient("192.168.0.1"))
 ```
 
 Targets .NET Framework 4.7.2 and .NET 8 (64-bit). OpenSSL 3 is not part of the package: on .NET 8 the platform names are tried (and `S7PLUS_OPENSSL_DIR`), on .NET Framework `libssl-3-x64.dll` / `libcrypto-3-x64.dll` must be found by Windows (application folder or PATH).
+
+The driver writes its messages to the console. In a service or a program with its own output send them elsewhere, once at
+the start: `S7CommPlusDriver.DriverLog.Writer = text => log.Debug(text);` (`null` = no messages).
 
 ## C and C++
 

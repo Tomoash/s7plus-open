@@ -33,7 +33,7 @@ namespace S7CommPlusDriver.ClientApi
             }
             else
             {
-                Console.WriteLine("ReadTags: Error res=" + res);
+                DriverLog.WriteLine("ReadTags: Error res=" + res);
             }
             return res;
         }
@@ -64,7 +64,7 @@ namespace S7CommPlusDriver.ClientApi
             }
             else
             {
-                Console.WriteLine("WriteTags: Error res=" + res);
+                DriverLog.WriteLine("WriteTags: Error res=" + res);
             }
             return res;
         }
@@ -271,7 +271,7 @@ namespace S7CommPlusDriver.ClientApi
                     return new PlcTagUInt(name, address, softdatatype);
 
                 default:
-                    Console.WriteLine("ERROR: Unknown softdatatype=" + softdatatype.ToString() + " for variable= " + name);
+                    DriverLog.WriteLine("ERROR: Unknown softdatatype=" + softdatatype.ToString() + " for variable= " + name);
                     return null;
             }
         }

@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "s7plus-open"
-version = "0.2.0"
+version = "0.2.1"
 description = "Client for S7-1500 / S7-1200 CPUs over S7CommPlus with TLS: CPU state, cycle times, blocks, symbolic browse, read and write by name, alarms"
 readme = "README.md"
 requires-python = ">=3.9"
 license = "LGPL-3.0-or-later"
-license-files = ["LICENSE", "COPYING"]
+license-files = ["LICENSE", "COPYING", "THIRD_PARTY_NOTICES.md", "licenses/zlib.net/LICENSE"]
 authors = [{ name = "Tomáš Benešl" }]
 keywords = ["s7", "s7-1500", "s7-1200", "s7commplus", "plc", "tls", "industrial-automation"]
 classifiers = [

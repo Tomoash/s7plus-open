@@ -17,6 +17,8 @@ using S7CommPlusDriver;
 
 static class Program
 {
+    public const SslProtocols Tls13 = (SslProtocols)12288;   // no name in .NET Framework 4.7.2
+
     static int failed = 0;
 
     static void Check(string name, bool ok, string detail = "")
@@ -40,8 +42,9 @@ static class Program
         using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
     }
 
-    static int Main()
+    static int Main(string[] args)
     {
+        if (Robustness.RunChild(args)) return 0;
         // OpenSSL is found by the driver (OpenSsl.Resolver: S7PLUS_OPENSSL_DIR, then the platform names)
         var silent = new StringWriter();
         Console.SetOut(silent);                       // the driver logs to stdout
@@ -51,6 +54,8 @@ static class Program
         Directory.SetCurrentDirectory(work);
         try
         {
+            Robustness.Run(Check, silent);
+#if NET8_0_OR_GREATER   // the fake PLC needs TLS 1.3 on the server side
             using (var cert = MakeCert("fake-plc"))
             using (var other = MakeCert("other-plc"))
             {
@@ -68,7 +73,7 @@ static class Program
                           && Convert.ToBase64String(c.PeerCertificateDer) == Convert.ToBase64String(cert.RawData));
                     Check("no key log is written by default", Directory.GetFiles(work).Length == 0,
                           string.Join(",", Directory.GetFiles(work)));
-                    Check("fake PLC saw a TLS 1.3 session", plc.WaitDone() && plc.Protocol == SslProtocols.Tls13, plc.Error);
+                    Check("fake PLC saw a TLS 1.3 session", plc.WaitDone() && plc.Protocol == Tls13, plc.Error);
                 }
 
                 // 2) pin of another certificate: refused before the session is set up
@@ -162,6 +167,7 @@ static class Program
                     Check("broken InitSSL answer -> error, not 0", res != 0, "res=0x" + res.ToString("X"));
                 }
             }
+#endif
         }
         catch (Exception e)
         {
@@ -269,6 +275,9 @@ class FakePlc : IDisposable
     readonly ManualResetEvent done = new ManualResetEvent(false);
     public int Port { get; }
     public bool BreakInitSsl = false;
+    public byte[] InitSslAnswer = null;   // sent instead of the InitSSL answer, in a valid ISO packet
+    public byte[] RawAnswer = null;       // sent instead of the InitSSL answer as it is
+    public bool SilentAfterConnect = false;   // nothing more after the ISO connection is up
     public SslProtocols Protocol = SslProtocols.None;
     public int RequestsAfterHandshake = 0;
     public int LargestTlsPacket = 0;      // user data of the largest ISO packet received after InitSSL
@@ -309,6 +318,7 @@ class FakePlc : IDisposable
                 byte[] cc = new byte[36];
                 cc[0] = 3; cc[3] = 36; cc[4] = 31; cc[5] = 0xD0;
                 net.Write(cc, 0, cc.Length);
+                if (SilentAfterConnect) { Thread.Sleep(Timeout.Infinite); return; }
 
                 // InitSSL request (plain) -> response: opcode 0x32, function 0x05B3, same sequence number, return 0
                 byte[] req = IsoStream.ReadPacket(net);
@@ -317,14 +327,16 @@ class FakePlc : IDisposable
                 byte seqHi = req[7 + 4 + 7], seqLo = req[7 + 4 + 8];
                 byte[] ok = { 0x32, 0, 0, 0x05, 0xB3, 0, 0, seqHi, seqLo, 0, 0 };
                 if (BreakInitSsl) ok[0] = 0x33;
-                byte[] answer = Frame(version, ok);
+                if (RawAnswer != null) { net.Write(RawAnswer, 0, RawAnswer.Length); Thread.Sleep(3000); return; }
+                byte[] answer = InitSslAnswer ?? Frame(version, ok);
                 IsoStream.WriteData(net, answer, 0, answer.Length);
                 if (BreakInitSsl) { Thread.Sleep(300); return; }
+                if (InitSslAnswer != null) { Thread.Sleep(3000); return; }
 
                 var iso = new IsoStream(net) { Owner = this };
                 using (var ssl = new SslStream(iso, false))
                 {
-                    ssl.AuthenticateAsServer(cert, false, SslProtocols.Tls13, false);
+                    ssl.AuthenticateAsServer(cert, false, Program.Tls13, false);
                     Protocol = ssl.SslProtocol;
                     byte[] buf = new byte[4096];
                     while (true)

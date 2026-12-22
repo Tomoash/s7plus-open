@@ -199,25 +199,67 @@ namespace S7CommPlusDriver
 		public void SslDeactivate()
 		{
 			m_SslActive = false;
-			// TODO: Ist hier etwas zu OpenSSL-Ressourcen explizit freizugeben?
+			SslFree();
+		}
+
+		// BA: upstream never freed the SSL_CTX (about 14 kB for every connect); the SSL object waited for the garbage collector.
+		private void SslFree()
+		{
+			m_sslconn?.Dispose();
+			if (m_ptr_ctx != IntPtr.Zero)
+			{
+				Native.SSL_CTX_free(m_ptr_ctx);
+				m_ptr_ctx = IntPtr.Zero;
+			}
 		}
 		#endregion
 
 		private void StartThread()
 		{
 			m_runThread_DoStop = false;
-			m_runThread = new Thread(RunThread);
+			// BA: background - a connection that was not closed must not keep the program from ending
+			m_runThread = new Thread(RunThread) { IsBackground = true, Name = "S7CommPlus receive" };
 			m_runThread.Start();
 		}
 
-		// Der Task der kontinuierlich ausgeführt wird
+		// BA: nobody can catch an exception of this thread, .NET ends the whole process then. Data that is no valid
+		// S7CommPlus (another device behind the address, a disturbed connection) must only end this connection.
 		private void RunThread()
+		{
+			int error;
+			try
+			{
+				error = ReceiveLoop();
+			}
+			catch (Exception e)
+			{
+				DriverLog.WriteLine("S7Client - RunThread: invalid data, the connection is closed: " + e);
+				error = S7Consts.errIsoInvalidPDU;
+			}
+			if (error != 0 && !m_runThread_DoStop)
+			{
+				Socket.Close();
+				OnReceiveFailed?.Invoke(error);
+			}
+		}
+
+		/// <summary>
+		/// BA: the receive thread has ended because of an error (S7Consts), the connection is closed. Called from the
+		/// receive thread; not called after Disconnect().
+		/// </summary>
+		public Action<int> OnReceiveFailed;
+
+		// Der Task der kontinuierlich ausgeführt wird
+		private int ReceiveLoop()
 		{
 			int Length;
 			while (!m_runThread_DoStop)
 			{
 				// Versuchen zu lesen
 				Length = RecvIsoPacket();
+				// BA: closed (by the PLC or after a failed send) - without this the loop would run at full speed
+				if (Length == 0 && !Connected)
+					return S7Consts.errTCPDataReceive;
 				// TODO: Hier nur den Payload zurückgeben
 				if (Length > 0) {
 					byte[] Buffer = new byte[Length - TPKT_ISO.Length];
@@ -233,6 +275,7 @@ namespace S7CommPlusDriver
 					}
 				}
 			}
+			return 0;
 		}
 
 		public _OnDataReceived OnDataReceived;
@@ -504,7 +547,8 @@ namespace S7CommPlusDriver
 			// BA: close first - the receive thread then ends at once instead of waiting for its read timeout (2 s)
 			Socket.Close();
 			m_runThread?.Join();
-			
+			SslFree();      // only now, the receive thread used it
+
 			return 0;
 		}
 

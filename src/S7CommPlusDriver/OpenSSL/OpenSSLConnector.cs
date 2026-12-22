@@ -20,10 +20,10 @@ using DataBufferList = System.Collections.Generic.LinkedList<OpenSsl.OpenSSLConn
 
 namespace OpenSsl
 {
-    public class OpenSSLConnector
+    public class OpenSSLConnector : IDisposable
     {
         private bool m_readRequired;
-        private readonly IntPtr m_pSslConnection; // SSL*
+        private IntPtr m_pSslConnection; // SSL*, BA: zero after Dispose()
         private readonly IntPtr m_pBioIn; // BIO*
         private readonly IntPtr m_pBioOut; // BIO*
 
@@ -79,6 +79,19 @@ namespace OpenSsl
         ~OpenSSLConnector()
         {
             Native.SSL_free(m_pSslConnection);
+            m_pSslConnection = IntPtr.Zero;     // S7Client may be finalized after this object and calls Dispose()
+        }
+
+        /// <summary>BA: frees the SSL object (and its two BIOs) now instead of when the garbage collector gets to it.</summary>
+        public void Dispose()
+        {
+            lock (m_lock)
+            {
+                if (m_pSslConnection == IntPtr.Zero) return;
+                Native.SSL_free(m_pSslConnection);
+                m_pSslConnection = IntPtr.Zero;
+            }
+            GC.SuppressFinalize(this);
         }
 
         private int DataToWrite(byte[] pData, int dataLength)
@@ -227,6 +240,7 @@ namespace OpenSsl
             DataBuffer pBuffer = new DataBuffer(pData, dataLen);
             lock (m_lock)
             {
+                if (m_pSslConnection == IntPtr.Zero) return;
                 AppendBuffer(m_pendingWriteList, pBuffer);
 
                 RunSSL();
@@ -238,6 +252,7 @@ namespace OpenSsl
             DataBuffer pBuffer = new DataBuffer(pData, dataLen);
             lock (m_lock)
             {
+                if (m_pSslConnection == IntPtr.Zero) return;
                 AppendBuffer(m_pendingReadList, pBuffer);
 
                 RunSSL();
@@ -365,6 +380,7 @@ namespace OpenSsl
             IntPtr x509;
             lock (m_lock)
             {
+                if (m_pSslConnection == IntPtr.Zero) return null;
                 x509 = Native.SSL_get1_peer_certificate(m_pSslConnection);
             }
             if (x509 == IntPtr.Zero)
@@ -411,6 +427,7 @@ namespace OpenSsl
             byte[] secretOut = new byte[32];
             lock (m_lock)
             {
+                if (m_pSslConnection == IntPtr.Zero) return secretOut;
                 int ret = (int)Native.SSL_export_keying_material(m_pSslConnection, secretOut, (uint)secretOut.Length, "EXPERIMENTAL_OMS".ToCharArray(), 16, IntPtr.Zero, 0, 0);
             }
             return secretOut;

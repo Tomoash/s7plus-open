@@ -11,7 +11,7 @@
     <Deterministic>true</Deterministic>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <PackageId>S7PlusOpen</PackageId>
     <Title>s7plus-open</Title>
     <Authors>Tomáš Benešl</Authors>
@@ -39,6 +39,10 @@
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
     <None Include="..\..\UPSTREAM.md" Pack="true" PackagePath="\" />
+    <!-- the LGPL refers to the GPL text; zlib.net and Sharp7 want their notices with every copy -->
+    <None Include="..\..\COPYING" Pack="true" PackagePath="\" />
+    <None Include="..\..\THIRD_PARTY_NOTICES.md" Pack="true" PackagePath="\" />
+    <None Include="..\Zlib.net\LICENSE" Pack="true" PackagePath="\licenses\zlib.net" />
   </ItemGroup>
   <!-- the driver assembly travels inside the package (it is not published on its own) -->
   <PropertyGroup>

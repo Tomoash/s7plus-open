@@ -109,7 +109,7 @@ namespace S7CommPlusDriver
                         dict = dict_CompilerSettings_90000001;
                         break;
                     default:
-                        Console.WriteLine(String.Format("BlobDecompressor: Have no dictionary for adler: 0x{0:X}", z.adler));
+                        DriverLog.WriteLine(String.Format("BlobDecompressor: Have no dictionary for adler: 0x{0:X}", z.adler));
                         break;
                 }
                 if (dict != null)
@@ -160,7 +160,7 @@ namespace S7CommPlusDriver
             }
             else
             {
-                Console.WriteLine(String.Format("BlobDecompressor: Blob decompression failed! Zlib retcode={0} msg={1} ", retcode, z.msg));
+                DriverLog.WriteLine(String.Format("BlobDecompressor: Blob decompression failed! Zlib retcode={0} msg={1} ", retcode, z.msg));
             }
             z.inflateEnd();
             return retstring;

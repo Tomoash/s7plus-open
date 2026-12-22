@@ -161,6 +161,24 @@ static class Program
                     int res = c.Connect("127.0.0.1", "", "", 2000);
                     Check("broken InitSSL answer -> error, not 0", res != 0, "res=0x" + res.ToString("X"));
                 }
+
+                // 9) data that is no S7CommPlus: the connection ends at once with an error. Before, the exception in the
+                //    receive thread ended the whole process.
+                foreach (byte[] garbage in new[]
+                {
+                    new byte[] { 0x72 }, new byte[] { 0x72, 0x01, 0x10, 0x00, 0x32 }, new byte[] { 0x72, 0xFE, 0x00, 0x20, 0x01 },
+                })
+                {
+                    using (var plc = new FakePlc(cert) { InitSslAnswer = garbage })
+                    {
+                        var c = new S7CommPlusConnection { Port = plc.Port };
+                        var time = System.Diagnostics.Stopwatch.StartNew();
+                        int res = c.Connect("127.0.0.1", "", "", 4000);
+                        Check("invalid data " + BitConverter.ToString(garbage) + " -> errIsoInvalidPDU without waiting",
+                              res == S7Consts.errIsoInvalidPDU && time.ElapsedMilliseconds < 2000,
+                              "res=0x" + res.ToString("X") + " after " + time.ElapsedMilliseconds + " ms");
+                    }
+                }
             }
         }
         catch (Exception e)
@@ -269,6 +287,7 @@ class FakePlc : IDisposable
     readonly ManualResetEvent done = new ManualResetEvent(false);
     public int Port { get; }
     public bool BreakInitSsl = false;
+    public byte[] InitSslAnswer = null;   // sent instead of the InitSSL answer
     public SslProtocols Protocol = SslProtocols.None;
     public int RequestsAfterHandshake = 0;
     public int LargestTlsPacket = 0;      // user data of the largest ISO packet received after InitSSL
@@ -317,9 +336,10 @@ class FakePlc : IDisposable
                 byte seqHi = req[7 + 4 + 7], seqLo = req[7 + 4 + 8];
                 byte[] ok = { 0x32, 0, 0, 0x05, 0xB3, 0, 0, seqHi, seqLo, 0, 0 };
                 if (BreakInitSsl) ok[0] = 0x33;
-                byte[] answer = Frame(version, ok);
+                byte[] answer = InitSslAnswer ?? Frame(version, ok);
                 IsoStream.WriteData(net, answer, 0, answer.Length);
                 if (BreakInitSsl) { Thread.Sleep(300); return; }
+                if (InitSslAnswer != null) { Thread.Sleep(3000); return; }
 
                 var iso = new IsoStream(net) { Owner = this };
                 using (var ssl = new SslStream(iso, false))

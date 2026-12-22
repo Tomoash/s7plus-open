@@ -9,6 +9,7 @@
 
 using OpenSsl;
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -210,14 +211,44 @@ namespace S7CommPlusDriver
 			m_runThread.Start();
 		}
 
-		// Der Task der kontinuierlich ausgeführt wird
+		// BA: nobody can catch an exception of this thread, .NET ends the whole process then. Data that is no valid
+		// S7CommPlus (another device behind the address, a disturbed connection) must only end this connection.
 		private void RunThread()
+		{
+			int error;
+			try
+			{
+				error = ReceiveLoop();
+			}
+			catch (Exception e)
+			{
+				Trace.WriteLine("S7Client - RunThread: " + e);
+				error = S7Consts.errIsoInvalidPDU;
+			}
+			if (error != 0 && !m_runThread_DoStop)
+			{
+				Socket.Close();
+				OnReceiveFailed?.Invoke(error);
+			}
+		}
+
+		/// <summary>
+		/// BA: the receive thread has ended because of an error (S7Consts), the connection is closed. Called from the
+		/// receive thread; not called after Disconnect().
+		/// </summary>
+		public Action<int> OnReceiveFailed;
+
+		// Der Task der kontinuierlich ausgeführt wird
+		private int ReceiveLoop()
 		{
 			int Length;
 			while (!m_runThread_DoStop)
 			{
 				// Versuchen zu lesen
 				Length = RecvIsoPacket();
+				// BA: closed (by the PLC or after a failed send) - without this the loop would run at full speed
+				if (Length == 0 && !Connected)
+					return S7Consts.errTCPDataReceive;
 				// TODO: Hier nur den Payload zurückgeben
 				if (Length > 0) {
 					byte[] Buffer = new byte[Length - TPKT_ISO.Length];
@@ -233,6 +264,7 @@ namespace S7CommPlusDriver
 					}
 				}
 			}
+			return 0;
 		}
 
 		public _OnDataReceived OnDataReceived;

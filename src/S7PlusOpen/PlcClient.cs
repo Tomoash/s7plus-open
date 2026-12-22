@@ -145,7 +145,12 @@ namespace S7PlusOpen
             _stamps = null;
         }
 
-        private static bool NoAnswer(int code) { return code == S7Consts.errTCPDataReceive || code == S7Consts.errTCPDataSend || code == S7Consts.errTCPNotConnected; }
+        /// <summary>No answer, or one that is no S7CommPlus: the connection cannot be used any further.</summary>
+        private static bool NoAnswer(int code)
+        {
+            return code == S7Consts.errTCPDataReceive || code == S7Consts.errTCPDataSend || code == S7Consts.errTCPNotConnected
+                || code == S7Consts.errIsoInvalidPDU;
+        }
 
         /// <summary>
         /// A request failed as a whole. The connection is closed: the answer may still arrive and would be taken for

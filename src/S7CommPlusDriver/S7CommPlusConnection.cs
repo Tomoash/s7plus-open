@@ -35,6 +35,7 @@ namespace S7CommPlusDriver
         private Queue<MemoryStream> m_ReceivedPDUs = new Queue<MemoryStream>();
         private Mutex m_Mutex = new Mutex();
 
+        private volatile int m_ReceiveFailed;   // BA: error that ended the receive thread, no answer can come any more
         private bool m_ReceivedNeedMoreDataForCompletePDU;
         private bool m_NewS7CommPlusReceived;
         private UInt32 m_SessionId;
@@ -195,7 +196,8 @@ namespace S7CommPlusDriver
 
             while (!done && !Expired)
             {
-                Thread.Sleep(2);
+                int failed = m_ReceiveFailed;   // BA: read before the queue, the last answer may have come just before the end
+                if (failed == 0) Thread.Sleep(2);
                 Expired = Environment.TickCount - Elapsed > Timeout;
                 m_Mutex.WaitOne();
                 if (m_ReceivedPDUs.Count > 0)
@@ -204,6 +206,11 @@ namespace S7CommPlusDriver
                     done = true;
                 }
                 m_Mutex.ReleaseMutex();
+                if (!done && failed != 0)
+                {
+                    m_LastError = failed;       // waiting for the timeout makes no sense
+                    return;
+                }
             }
 
             if (Expired)
@@ -321,6 +328,12 @@ namespace S7CommPlusDriver
             byte protoVersion;
             int pos = 0;
             int s7HeaderDataLen = 0;
+            // BA: the length in the header comes from the network. Anything that does not fit ends the connection
+            // (S7Client.RunThread), the data behind it could not be assigned any more.
+            if (len < 4 || 4 + GetWordAt(PDU, 2) > len)
+            {
+                throw new InvalidDataException("S7CommPlus PDU of " + len + " bytes with an invalid header");
+            }
             // Check header
             if (PDU[pos] != 0x72)
             {
@@ -474,6 +487,8 @@ namespace S7CommPlusDriver
             PeerCertificateDer = null;
             PeerCertificateSha256 = null;
             m_client.OnDataReceived = this.OnDataReceived;
+            m_ReceiveFailed = 0;
+            m_client.OnReceiveFailed = error => m_ReceiveFailed = error;
 
             m_client.SetConnectionParams(address, 0x0600, Encoding.ASCII.GetBytes("SIMATIC-ROOT-HMI"));
             res = m_client.Connect();

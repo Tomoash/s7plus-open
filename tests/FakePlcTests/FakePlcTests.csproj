@@ -1,14 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Offline test of the changes to S7CommPlusDriver and of S7PlusOpen: TLS handshake against a fake PLC on localhost,
-       certificate fingerprint, pin check, no key log by default.  dotnet run -c Release  (exit code 0 = OK) -->
+       certificate fingerprint, pin check, no key log by default; receive thread, closing and messages.
+       dotnet run -c Release -f net8.0  (exit code 0 = OK); -f net472 on Windows: the part without TLS -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0;net472</TargetFrameworks>
+    <LangVersion>8.0</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <DebugType>none</DebugType>
     <RollForward>Major</RollForward>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\S7CommPlusDriver\S7CommPlusDriver.csproj" />
     <ProjectReference Include="..\..\src\S7PlusOpen\S7PlusOpen.csproj" />

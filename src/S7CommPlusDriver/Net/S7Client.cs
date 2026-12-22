@@ -9,7 +9,6 @@
 
 using OpenSsl;
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -234,7 +233,7 @@ namespace S7CommPlusDriver
 			}
 			catch (Exception e)
 			{
-				Trace.WriteLine("S7Client - RunThread: " + e);
+				DriverLog.WriteLine("S7Client - RunThread: invalid data, the connection is closed: " + e);
 				error = S7Consts.errIsoInvalidPDU;
 			}
 			if (error != 0 && !m_runThread_DoStop)

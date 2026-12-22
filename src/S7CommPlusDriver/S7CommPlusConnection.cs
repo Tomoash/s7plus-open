@@ -430,11 +430,9 @@ namespace S7CommPlusDriver
 
         private void printBuf(byte[] b)
         {
-            for (int i = 0; i < b.Length; i++)
-            {
-                Console.Write("0x" + String.Format("{0:X02} ", b[i]));
-            }
-            Console.Write(Environment.NewLine);
+            var text = new StringBuilder();
+            foreach (byte x in b) text.Append(String.Format("0x{0:X02} ", x));
+            DriverLog.WriteLine(text.ToString());
         }
 
         private int checkResponseWithIntegrity(IS7pRequest request, IS7pResponse response)

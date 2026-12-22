@@ -200,8 +200,8 @@ namespace S7CommPlusDriver
                 }
                 else
                 {
-                    Console.Write("Notification: CreditTick=" + noti.NotificationCreditTick + " SequenceNumber=" + noti.NotificationSequenceNumber);
-                    DriverLog.WriteLine(String.Format(" PLC-Timestamp={0}.{1:D03} ValuesCount={2}", noti.Add1Timestamp.ToString(), noti.Add1Timestamp.Millisecond, noti.Values.Count));
+                    DriverLog.WriteLine("Notification: CreditTick=" + noti.NotificationCreditTick + " SequenceNumber=" + noti.NotificationSequenceNumber
+                        + String.Format(" PLC-Timestamp={0}.{1:D03} ValuesCount={2}", noti.Add1Timestamp.ToString(), noti.Add1Timestamp.Millisecond, noti.Values.Count));
                     foreach(var v in noti.Values)
                     {
                         DriverLog.WriteLine("---> key=" + v.Key + " value=" + v.Value.ToString());

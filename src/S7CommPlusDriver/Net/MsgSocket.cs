@@ -33,11 +33,8 @@ namespace S7CommPlusDriver
 
 		public void Close()
 		{
-			if (TCPSocket != null)
-			{
-				TCPSocket.Dispose();
-				TCPSocket = null;
-			}
+			// BA: the receive thread closes after an error while the caller sends or disconnects - only one of them gets the socket
+			Interlocked.Exchange(ref TCPSocket, null)?.Dispose();
 		}
 
 		private void CreateSocket()
@@ -177,7 +174,8 @@ namespace S7CommPlusDriver
 		{
 			get
 			{
-				return (TCPSocket != null) && (TCPSocket.Connected);
+				Socket socket = TCPSocket;   // BA: Close() in the other thread may set it to null in between
+				return (socket != null) && socket.Connected;
 			}
 		}
 

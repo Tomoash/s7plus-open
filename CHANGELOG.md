@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Reading notices a program download.** `read` checks the time of the interface of the used data blocks after the
+  values. Before, it returned values from the old addresses as valid until `has_changed` was called. I / Q / M, timers and
+  counters are still checked by `has_changed` only.
+- **Reading a few names no longer browses the whole program**, only the data blocks the names are in.
+- A download during a browse is noticed (the times of change are read before the browse, not after it).
+- A variable whose name looks like an access sequence (`BAD.FACE`) is found by its name.
+- Not checked on a real CPU yet.
+
 ## 0.2.1 - 2026-12-22
 
 - Data that is no valid S7CommPlus (another device behind the address, a disturbed connection) ends the connection

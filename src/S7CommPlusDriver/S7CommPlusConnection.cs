@@ -1043,6 +1043,73 @@ namespace S7CommPlusDriver
         }
 
         /// <summary>
+        /// BA: variables of some data blocks and areas only. Browse() reads the type information of the whole program in one
+        /// answer; here only the types that the given blocks use are read, one small request for each. The result is built by
+        /// the same code, so names and addresses are the same as those of Browse().
+        /// </summary>
+        /// <param name="blocks">data blocks (db_name, db_block_relid; the type is read from the CPU again) or areas (name,
+        /// relation id of the area, relation id of its type information)</param>
+        /// <param name="maxTypes">stop when more types than this are needed (varInfoList is null then)</param>
+        /// <returns>0 if no error</returns>
+        public int BrowseBlocks(IList<DatablockInfo> blocks, int maxTypes, out List<VarInfo> varInfoList)
+        {
+            varInfoList = null;
+            var roots = new uint[blocks.Count];
+            var dbs = new List<int>();
+            var readlist = new List<ItemAddress>();
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                roots[i] = blocks[i].db_block_ti_relid;
+                if (blocks[i].db_block_relid >> 16 != 0x8a0e) continue;
+                // LID 1 of a data block is the relation id of its type, see Browse()
+                var adr1 = new ItemAddress();
+                adr1.AccessArea = blocks[i].db_block_relid;
+                adr1.AccessSubArea = Ids.DB_ValueActual;
+                adr1.LID.Add(1);
+                readlist.Add(adr1);
+                dbs.Add(i);
+            }
+            if (dbs.Count > 0)
+            {
+                int res = ReadValues(readlist, out List<object> values, out List<UInt64> errors);
+                if (res != 0) return res;
+                for (int k = 0; k < dbs.Count; k++)
+                    roots[dbs[k]] = errors[k] == 0 && values[k] is ValueRID rid ? rid.GetValue() : 0;
+            }
+
+            var browser = new Browser();
+            var types = new Dictionary<uint, PObject>();
+            var asked = new HashSet<uint>();
+            var open = new Queue<uint>();
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                if (roots[i] == 0) continue;    // only in load memory
+                browser.AddBlockNode(eNodeType.Root, blocks[i].db_name, blocks[i].db_block_relid, roots[i]);
+                open.Enqueue(roots[i]);
+            }
+            while (open.Count > 0)
+            {
+                uint id = open.Dequeue();
+                if (!asked.Add(id)) continue;
+                if (!types.ContainsKey(id))
+                {
+                    if (asked.Count > maxTypes) return 0;
+                    int res = GetTypeInformation(id, out List<PObject> objs);
+                    if (res != 0) return res;
+                    foreach (var o in objs) types[o.RelationId] = o;
+                }
+                if (!types.TryGetValue(id, out PObject type) || type.VartypeList == null) continue;
+                foreach (var e in type.VartypeList.Elements)
+                    if (e.OffsetInfoType.HasRelation()) open.Enqueue(((IOffsetInfoType_Relation)e.OffsetInfoType).GetRelationId());
+            }
+            browser.SetTypeInfoContainerObjects(new List<PObject>(types.Values));
+            browser.BuildTree();
+            browser.BuildFlatList();
+            varInfoList = browser.GetVarInfoList();
+            return 0;
+        }
+
+        /// <summary>
         /// Gets the first level of a tag symbol string. Removes the " used to escape special chars.
         /// </summary>
         /// <param name="symbol">plc tag symbol</param>
@@ -1341,7 +1408,7 @@ namespace S7CommPlusDriver
                 return res;
             }
             m_LastError = 0;
-            WaitForNewS7plusReceived(m_ReadTimeout);
+            WaitForNewS7plusReceived(Math.Max(m_ReadTimeout, BrowseTimeoutMs));   // BA: part of a browse
             if (m_LastError != 0)
             {
                 return m_LastError;

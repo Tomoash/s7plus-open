@@ -35,7 +35,7 @@ It builds on [S7CommPlusDriver](https://github.com/thomas-v2/S7CommPlusDriver) b
 | Reading on a real CPU with version 0.1 (CPU 1517F-3 PN, firmware V4.0.4, in RUN): certificate, CPU state, cycle times, blocks, browse of about 200 000 variables, read by name from optimized and standard DBs and I/Q/M, alarms, comments, dump | checked |
 | Fake PLC tests (TLS handshake, pinning, error paths) in C# and Python | run on every build |
 | Browse, read, write and the detection of a download against a simulated CPU | run on every build |
-| Writing on a real CPU, the attribute "read only for HMI", detection of a download | **not checked yet** |
+| Writing on a real CPU, the attribute "read only for HMI", detection of a download, browse of single data blocks | **not checked yet** |
 | Windows x64: C# library, native library, Python wheel, C and C++ examples | built and checked |
 | Linux x64, Linux arm64 | built by CI, not yet run against a CPU |
 | macOS | not built yet |
@@ -49,6 +49,8 @@ It builds on [S7CommPlusDriver](https://github.com/thomas-v2/S7CommPlusDriver) b
 - No TLS key log is written unless you ask for one (`KeyLogFile` in the driver, for Wireshark).
 - Writing is refused until the program switches it on for the client. Write only with the knowledge of the people operating the machine; the library cannot know what a value does there. Interlocks belong in the PLC program.
 - Before a write the program in the CPU is checked for changes (time of the interface of the data block, id and type of I / Q / M tags). After a download the variables are browsed again.
+- After every read by name the time of the interface of the used data blocks is read as well (one small request). When it changed, the variables are browsed and read again, so a value never comes from the place where another variable is now. For I / Q / M, timers and counters call `has_changed` from time to time; access sequences are not checked.
+- The first read of a few names browses only the data blocks they are in. With more than 10 blocks, or when a name is not found, the whole program is browsed.
 
 ## The certificate comes first
 

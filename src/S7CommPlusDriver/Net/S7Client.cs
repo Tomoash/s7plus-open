@@ -200,14 +200,26 @@ namespace S7CommPlusDriver
 		public void SslDeactivate()
 		{
 			m_SslActive = false;
-			// TODO: Ist hier etwas zu OpenSSL-Ressourcen explizit freizugeben?
+			SslFree();
+		}
+
+		// BA: upstream never freed the SSL_CTX (about 14 kB for every connect); the SSL object waited for the garbage collector.
+		private void SslFree()
+		{
+			m_sslconn?.Dispose();
+			if (m_ptr_ctx != IntPtr.Zero)
+			{
+				Native.SSL_CTX_free(m_ptr_ctx);
+				m_ptr_ctx = IntPtr.Zero;
+			}
 		}
 		#endregion
 
 		private void StartThread()
 		{
 			m_runThread_DoStop = false;
-			m_runThread = new Thread(RunThread);
+			// BA: background - a connection that was not closed must not keep the program from ending
+			m_runThread = new Thread(RunThread) { IsBackground = true, Name = "S7CommPlus receive" };
 			m_runThread.Start();
 		}
 
@@ -536,7 +548,8 @@ namespace S7CommPlusDriver
 			// BA: close first - the receive thread then ends at once instead of waiting for its read timeout (2 s)
 			Socket.Close();
 			m_runThread?.Join();
-			
+			SslFree();      // only now, the receive thread used it
+
 			return 0;
 		}
 

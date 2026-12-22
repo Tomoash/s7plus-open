@@ -175,6 +175,113 @@ def test_refresh_reads_the_new_program(cpu):
         assert [r["value"] for r in c.read(names)] == [1200, 3, 512]
 
 
+def at_request(cpu, wanted, action):
+    """Runs the action once, right before the n-th answer of a function (from now on): wanted = (name, n)."""
+    left = [wanted[1]]
+
+    def before(fn):
+        if fn == wanted[0]:
+            left[0] -= 1
+            if left[0] == 0:
+                action()
+    cpu.before = before
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_read_after_a_download_returns_the_new_values(cpu, whole):
+    with client(cpu) as c:
+        if whole:
+            c.browse()
+        names = ["Motor.Hours", "Motor.Name"]
+        assert [r["text"] for r in c.read(names)] == ["1200", "pump 1"]
+        cpu.download(shifted())
+        assert [r["text"] for r in c.read(names)] == ["1200", "pump 1"]
+        cpu.download({"dbs": [(1, "Motor", [("Other", "Int", 0)])]})
+        assert [x["error"] for x in c.read(names)] == ["unknown name", "unknown name"]
+
+
+@pytest.mark.parametrize("whole", [False, True])
+@pytest.mark.parametrize("n", range(1, 8))
+def test_download_at_any_moment_of_a_read(cpu, whole, n):
+    """The program changes before the n-th answer of the browse or of the reading."""
+    with client(cpu) as c:
+        for fn in ("read", "explore"):
+            cpu.download(DEMO)
+            c.refresh()
+            at_request(cpu, (fn, n), lambda: cpu.download(shifted()))
+            if whole:
+                c.browse()
+            for _ in range(2):
+                assert [r["value"] for r in c.read(["Motor.Hours", "Types.tLInt"])] == [1200, -7]
+            cpu.before = None
+
+
+def test_program_that_keeps_changing_is_an_error(cpu):
+    lids = iter(range(20, 1000))
+    with client(cpu) as c:
+        c.read(["Motor.Hours"])
+        cpu.before = lambda fn: cpu.download(DEMO, next(lids)) if fn == "read" else None
+        with pytest.raises(S7PlusError, match="being changed"):
+            c.read(["Motor.Hours"])
+        cpu.before = None
+        assert c.read_value("Motor.Hours") == 1200
+
+
+# ---------------------------------------------------------------------------------------------- only the used blocks
+WHOLE = 537                                                     # type information of the whole program
+
+
+def test_reading_few_names_browses_only_their_blocks(cpu):
+    with client(cpu) as c:
+        assert c.read_value("Motor.Axis[2].Pos") == 0
+        assert c.read_value("MArea.Recipe") == 3
+        assert c.write({"Motor.Drive.Current": 2.5})[0]["ok"]
+        assert WHOLE not in cpu.explored and 0x92000002 not in cpu.explored      # nor the other data block
+        n = len(cpu.explored)
+        assert c.read_value("Motor.Hours") == 1200 and len(cpu.explored) == n    # known already
+        whole = {v["name"]: v for v in c.browse()}
+        assert WHOLE in cpu.explored and set(whole) == set(cpu.program.by_name)
+
+
+def test_partial_browse_finds_the_same_as_the_whole_one(cpu):
+    names = list(cpu.program.by_name)
+    with client(cpu) as c:
+        parts = {n: c.read([n])[0] for n in names}
+        assert WHOLE not in cpu.explored
+    with client(cpu) as c:
+        c.browse()
+        assert {r["name"]: r for r in c.read(names)} == parts
+        assert c.write({"Motor.Serial": 1})[0]["error"] == "the variable is read only for HMI"
+
+
+def test_unknown_names(cpu):
+    with client(cpu) as c:
+        assert c.read(["Nowhere.x"])[0]["error"] == "unknown name"
+        n = len(cpu.explored)
+        assert c.read(["Nowhere.x", "nothing"])[0]["error"] == "unknown name" and len(cpu.explored) <= n + 1
+        n = len(cpu.explored)
+        c.read(["Nowhere.x", "nothing"])
+        assert len(cpu.explored) == n and WHOLE not in cpu.explored              # not asked for again
+        assert c.read(["Motor.Nothing", "Motor.Hours"])[0]["error"] == "unknown name"
+        assert cpu.explored.count(WHOLE) == 1                                    # looked for in the whole program, once
+        c.read(["Motor.Nothing", "Types.tNothing"])
+        assert cpu.explored.count(WHOLE) == 1
+
+
+def test_many_blocks_are_browsed_at_once(cpu):
+    cpu.download({"dbs": [(i, f"Db{i}", [("v", "Int", i)]) for i in range(1, 31)]})
+    with client(cpu) as c:
+        assert [r["value"] for r in c.read([f"Db{i}.v" for i in range(1, 31)])] == list(range(1, 31))
+        assert cpu.explored == [3, 3, 3, WHOLE]
+
+
+def test_block_names_with_a_dot_and_like_an_access_sequence(cpu):
+    cpu.download({"dbs": [(1, "a", [("b", [("c", "Int", 1)], None)]), (2, "a.b", [("d", "Int", 2)]), (3, "BAD", [("FACE", "Int", 3)])]})
+    with client(cpu) as c:
+        assert [r["value"] for r in c.read(["a.b.d", "BAD.FACE"])] == [2, 3]
+        assert c.read_value("a.b.c") == 1
+
+
 # ---------------------------------------------------------------------------------------------- faults
 def test_no_confirmation_is_an_error_and_closes_the_connection(cpu):
     c = client(cpu, timeout_ms=1000)

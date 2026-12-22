@@ -407,6 +407,8 @@ class SimCpu:
         self.run = True
         self.lock = threading.RLock()
         self.requests: list[str] = []                           # function names in the order they came
+        self.explored: list[int] = []                           # relation ids, 537 = type information of the whole program
+        self.before = None                                      # called with the function name before every answer
         self.writes: list[tuple] = []                           # (name, value)
         self.errors: list[str] = []
         self.delay = 0.0                                        # answer later (timeouts)
@@ -541,6 +543,8 @@ class SimCpu:
         names = {FN_EXPLORE: "explore", FN_CREATE: "create", FN_DELETE: "delete", FN_SETVAR: "setvar",
                  FN_SETMULTI: "write", FN_GETMULTI: "read", FN_GETSUB: "getsub"}
         self.requests.append(names.get(fn, hex(fn)))
+        if self.before:
+            self.before(self.requests[-1])
         if self.delay:
             time.sleep(self.delay)
         head = struct.pack(">BHHHHB", 0x32, 0, fn, 0, seq, 0)
@@ -653,6 +657,7 @@ class SimCpu:
 
     def _explore(self, r: Reader, head: bytes, seq: int) -> bytes:
         rid = r.uint(4)
+        self.explored.append(rid)
         r.vlq()
         r.take(3)
         filtered = r.uint(1) == 1

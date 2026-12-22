@@ -100,7 +100,10 @@ class PlcClient:
 
     def read(self, names) -> list[dict]:
         """Reads by symbolic name (as browse() returns it) or access sequence ("8A0E0001.A"):
-        [{name, ok, type, value, text} | {name, ok: False, error, error_code}]"""
+        [{name, ok, type, value, text} | {name, ok: False, error, error_code}]
+
+        A program download is noticed for data blocks: the names are browsed and read again. For I / Q / M, timers and
+        counters use has_changed(). S7PlusError "being changed": the program changed several times during the read."""
         if isinstance(names, str):
             names = [names]
         return call("s7p_read", self._handle(), enc(json.dumps(list(names))))

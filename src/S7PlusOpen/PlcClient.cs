@@ -52,7 +52,7 @@ namespace S7PlusOpen
         public bool AllowWrite = false;
         /// <summary>
         /// Time to wait for the two large answers of a browse (default 30 s, never less than the read timeout).
-        /// The first Read() by name browses too.
+        /// The first Read() by name browses too: only the used data blocks when they are few, else the whole program.
         /// </summary>
         public int BrowseTimeoutMs = 30000;
         public string Host { get; }
@@ -61,10 +61,15 @@ namespace S7PlusOpen
         public bool Connected { get { return _conn != null; } }
 
         private S7CommPlusConnection _conn;
-        private Dictionary<string, VarInfo> _vars;
+        private Dictionary<string, VarInfo> _vars;      // variables found so far, null = none
+        private bool _allVars;                          // _vars holds the whole program, not only some blocks
+        private readonly HashSet<string> _roots = new HashSet<string>(StringComparer.Ordinal);  // blocks and areas in _vars
+        private readonly HashSet<string> _unknown = new HashSet<string>(StringComparer.Ordinal);  // names without such a block
         private Dictionary<uint, string> _stamps;       // data block -> time of its interface when it was browsed
         private readonly object _lock = new object();
         private static readonly Regex s_access = new Regex("^[0-9A-Fa-f]+(\\.[0-9A-Fa-f]+)+$");
+        // the form Browse returns: a data block or one of the areas. Everything else may be the name of a variable as well.
+        private static readonly Regex s_sureAccess = new Regex("^(8A0E[0-9A-F]{4}|5[0-4])(\\.[0-9A-F]+)+$", RegexOptions.IgnoreCase);
 
         public PlcClient(string host, int port = 102, int timeoutMs = 5000)
         {
@@ -141,8 +146,16 @@ namespace S7PlusOpen
         private void Forget()
         {
             _conn = null;
+            ForgetVars();
+        }
+
+        private void ForgetVars()
+        {
             _vars = null;
             _stamps = null;
+            _allVars = false;
+            _roots.Clear();
+            _unknown.Clear();
         }
 
         /// <summary>No answer, or one that is no S7CommPlus: the connection cannot be used any further.</summary>
@@ -296,34 +309,115 @@ namespace S7PlusOpen
         {
             lock (_lock)
             {
-                if (_vars != null) return _vars;
+                if (_allVars) return _vars;
                 Conn().BrowseTimeoutMs = BrowseTimeoutMs;
+                // The times of change are read before the browse: a download in between is then found by the next check.
+                // Read after it, they would belong to the new program and the old addresses would pass for valid.
+                var stamps = ReadStamps(DataBlocks().ConvertAll(d => d.db_block_relid));
                 int res = Conn().Browse(out List<VarInfo> vars);
                 if (res != 0) throw Broken(res);
                 var map = new Dictionary<string, VarInfo>(vars.Count, StringComparer.Ordinal);
-                var blocks = new HashSet<uint>();
-                foreach (var v in vars)
-                {
-                    map[v.Name] = v;
-                    uint area = Area(v);
-                    if (IsDb(area)) blocks.Add(area);
-                }
-                // read after the browse: a change in between is then found by the next check at the latest
-                _stamps = ReadStamps(blocks);
+                foreach (var v in vars) map[v.Name] = v;
+                _stamps = stamps;
                 _vars = map;
+                _allVars = true;
                 return map;
             }
+        }
+
+        private List<S7CommPlusConnection.DatablockInfo> DataBlocks()
+        {
+            int res = Conn().GetListOfDatablocks(out List<S7CommPlusConnection.DatablockInfo> dbs);
+            if (res != 0) throw Broken(res);
+            return dbs;
+        }
+
+        // more blocks or types than this: one browse of the whole program is faster than many small requests
+        private const int MaxBlocks = 10, MaxTypes = 40;
+
+        /// <summary>
+        /// The variables needed for the given names. As long as few data blocks are used only these are browsed; the whole
+        /// program is browsed when there are more of them, or when a name is not found in its block.
+        /// </summary>
+        private Dictionary<string, VarInfo> FindVars(List<string> names)
+        {
+            var missing = names.FindAll(n => n != null && !s_sureAccess.IsMatch(n) && !_unknown.Contains(n)
+                                             && (_vars == null || !_vars.ContainsKey(n)));
+            if (_allVars || missing.Count == 0) return _vars ?? new Dictionary<string, VarInfo>();
+            var places = new Dictionary<string, S7CommPlusConnection.DatablockInfo>(StringComparer.Ordinal);
+            foreach (var d in DataBlocks()) places[d.db_name] = d;
+            foreach (var a in s_areaNames)
+                places[a.Key] = new S7CommPlusConnection.DatablockInfo { db_name = a.Key, db_block_relid = a.Value, db_block_ti_relid = s_areaTypes[a.Value] };
+            var load = new Dictionary<string, S7CommPlusConnection.DatablockInfo>(StringComparer.Ordinal);
+            foreach (string n in missing)
+            {
+                string root = Root(n, places);
+                if (root == null)                               // no such block, the whole browse would not find it either
+                {
+                    _unknown.Add(n);
+                    continue;
+                }
+                if (_roots.Contains(root)) return BrowseRaw();
+                load[root] = places[root];
+            }
+            if (load.Count == 0) return _vars ?? new Dictionary<string, VarInfo>();
+            if (_roots.Count + load.Count > MaxBlocks) return BrowseRaw();
+
+            var blocks = new List<S7CommPlusConnection.DatablockInfo>(load.Values);
+            var dbs = blocks.ConvertAll(b => b.db_block_relid).FindAll(IsDb);
+            var stamps = ReadStamps(dbs);                       // before the types, see BrowseRaw
+            int res = Conn().BrowseBlocks(blocks, MaxTypes, out List<VarInfo> vars);
+            if (res != 0) throw Broken(res);
+            if (vars == null) return BrowseRaw();
+            if (_vars == null)
+            {
+                _vars = new Dictionary<string, VarInfo>(StringComparer.Ordinal);
+                _stamps = new Dictionary<uint, string>();
+            }
+            foreach (var v in vars) _vars[v.Name] = v;
+            foreach (var s in stamps) _stamps[s.Key] = s.Value;
+            _roots.UnionWith(load.Keys);
+            foreach (string n in missing)
+                if (!_vars.ContainsKey(n) && Root(n, places) != null) return BrowseRaw();
+            return _vars;
+        }
+
+        /// <summary>The block or area a name begins with; a block name may contain a dot, the longest one that fits counts.</summary>
+        private static string Root(string name, Dictionary<string, S7CommPlusConnection.DatablockInfo> places)
+        {
+            for (int p = name.LastIndexOf('.'); p > 0; p = name.LastIndexOf('.', p - 1))
+            {
+                string root = name.Substring(0, p);
+                if (places.ContainsKey(root)) return root;
+            }
+            return null;
         }
 
         /// <summary>
         /// Reads variables by symbolic name (as returned by Browse, e.g. "MyDb.Member", "IArea.Start") or by
         /// access sequence ("8A0E0001.A"). Works for optimized and standard DBs.
+        /// After the values the times of change of the used data blocks are read. When the program was changed, the values
+        /// may come from places where other variables are now: the variables are browsed and read again. This does not cover
+        /// inputs, outputs, bit memory, timers and counters (see <see cref="HasChanged"/>) and access sequences.
         /// </summary>
         public List<ReadResult> Read(IEnumerable<string> names)
         {
             var items = new List<string>(names);
-            // access sequences need no browse
-            var vars = items.TrueForAll(n => s_access.IsMatch(n ?? "")) ? new Dictionary<string, VarInfo>() : BrowseRaw();
+            lock (_lock)
+            {
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    var results = ReadOnce(items, FindVars(items), out HashSet<uint> blocks);
+                    if (!StampsChanged(blocks)) return results;
+                    ForgetVars();
+                }
+            }
+            throw new S7PlusException("The program in the CPU is being changed, the values cannot be assigned. Read again later.");
+        }
+
+        private List<ReadResult> ReadOnce(List<string> items, Dictionary<string, VarInfo> vars, out HashSet<uint> blocks)
+        {
+            blocks = new HashSet<uint>();
             var results = new ReadResult[items.Count];
             var pending = new List<int>();
             var addresses = new List<ItemAddress>();
@@ -334,6 +428,8 @@ namespace S7PlusOpen
                 if (vars.TryGetValue(n, out VarInfo vi))
                 {
                     pending.Add(i); infos.Add(vi); addresses.Add(new ItemAddress(vi.AccessSequence));
+                    uint area = addresses[addresses.Count - 1].AccessArea;
+                    if (IsDb(area)) blocks.Add(area);
                 }
                 else if (s_access.IsMatch(n))
                 {
@@ -418,7 +514,7 @@ namespace S7PlusOpen
         /// <summary>Forgets the variables of the last browse; the next Read(), Write() or Browse() asks the CPU again.</summary>
         public void Refresh()
         {
-            lock (_lock) { _vars = null; _stamps = null; }
+            lock (_lock) ForgetVars();
         }
 
         private static uint Area(VarInfo v) { return new ItemAddress(v.AccessSequence).AccessArea; }
@@ -436,6 +532,14 @@ namespace S7PlusOpen
             return stamps;
         }
 
+        private bool StampsChanged(HashSet<uint> blocks)
+        {
+            if (blocks.Count == 0) return false;
+            foreach (var now in ReadStamps(blocks))
+                if (!_stamps.TryGetValue(now.Key, out string then) || then != now.Value) return true;
+            return false;
+        }
+
         private bool Changed(List<VarInfo> used)
         {
             var blocks = new HashSet<uint>();
@@ -447,11 +551,7 @@ namespace S7PlusOpen
                 else if (areas.TryGetValue(area, out var list)) list.Add(v);
                 else areas[area] = new List<VarInfo> { v };
             }
-            if (blocks.Count > 0)
-            {
-                foreach (var now in ReadStamps(blocks))
-                    if (!_stamps.TryGetValue(now.Key, out string then) || then != now.Value) return true;
-            }
+            if (StampsChanged(blocks)) return true;
             foreach (var a in areas) if (AreaChanged(a.Key, a.Value)) return true;
             return false;
         }
@@ -491,6 +591,13 @@ namespace S7PlusOpen
             return false;
         }
 
+        private static readonly Dictionary<string, uint> s_areaNames = new Dictionary<string, uint>
+        {
+            { "IArea", Ids.NativeObjects_theIArea_Rid }, { "QArea", Ids.NativeObjects_theQArea_Rid },
+            { "MArea", Ids.NativeObjects_theMArea_Rid }, { "S7Timers", Ids.NativeObjects_theS7Timers_Rid },
+            { "S7Counters", Ids.NativeObjects_theS7Counters_Rid },
+        };
+
         // relation ids of the areas and of their type information (see Browse() of the driver)
         private static readonly Dictionary<uint, uint> s_areaTypes = new Dictionary<uint, uint>
         {
@@ -519,13 +626,14 @@ namespace S7PlusOpen
             if (items.Count == 0) return results;
             lock (_lock)
             {
-                var vars = BrowseRaw();
+                var names = items.ConvertAll(i => i.Key);
+                var vars = FindVars(names);
                 var used = new List<VarInfo>();
                 foreach (var i in items) if (i.Key != null && vars.TryGetValue(i.Key, out VarInfo v)) used.Add(v);
                 if (Changed(used))
                 {
-                    Refresh();
-                    vars = BrowseRaw();
+                    ForgetVars();
+                    vars = FindVars(names);
                 }
                 var pending = new List<int>();
                 var addresses = new List<ItemAddress>();

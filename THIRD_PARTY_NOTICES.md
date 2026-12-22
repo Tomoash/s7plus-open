@@ -12,7 +12,8 @@ Copyright (C) Davide Nardella, http://snap7.sourceforge.net, LGPL-3.0 or later.
 ## zlib.net
 
 `src/Zlib.net` - ComponentAce zlib.net, a C# port of zlib (Jean-loup Gailly and Mark Adler). Licence in
-`src/Zlib.net/LICENSE`, in the NuGet package `licenses/zlib.net/LICENSE` (BSD-style). It is compiled into the C# package and the native library.
+`src/Zlib.net/LICENSE`, in the packages `licenses/zlib.net/LICENSE` (BSD-style). It is compiled into the C# package
+and the native library.
 
 ## OpenSSL
 
